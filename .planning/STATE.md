@@ -2,7 +2,7 @@
 
 **Current Milestone:** v1.1 — Production Domain, Password Reset & `/snapshot`
 **Current Phase:** 6 — Custom Domain & Password Reset
-**Status:** Milestone v1.1 initialized — Ready for Phase 6 planning
+**Status:** Phase 6 complete — Ready for Phase 7 (`/snapshot`)
 **Last Updated:** 2026-12-09
 
 ## Progress
@@ -13,7 +13,7 @@
 - [x] Phase 4: Static Web UI
 - [x] Phase 5: Single-Container Docker & VPS Docs
 - [x] Quick 261209-vk9: Out-of-the-Box Debugging, Logs, Error Cache & `/debug` Page
-- [ ] Phase 6: Custom Domain & Password Reset
+- [x] Phase 6: Custom Domain & Password Reset
 - [ ] Phase 7: `/snapshot` Usage & System Console
 
 ## Key Context

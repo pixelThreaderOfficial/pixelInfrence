@@ -44,10 +44,10 @@ Requirements for v1.1 milestone (`infrence.pixelthreader.pro` domain, password r
 
 ### Domain & Password Reset
 
-- [ ] **DOMN-01**: `.env` / `Settings` supports `APP_DOMAIN` (e.g. `infrence.pixelthreader.pro`) and `ALLOWED_ORIGINS` CORS configuration so APIs and invite/reset URLs resolve cleanly on the production domain
-- [ ] **PASS-01**: `POST /auth/forgot-password` generates a single-use reset token stored hashed in Supabase Postgres (`password_resets`) and emails `{base_url}/reset-password?token=...` via Resend
-- [ ] **PASS-02**: `POST /auth/reset-password` validates and atomically consumes the reset token and updates the user's password in Supabase Auth
-- [ ] **PASS-03**: Static UI includes a "Forgot password?" flow on `/login` and a `/reset-password` page (`reset-password.html`) served by FastAPI
+- [x] **DOMN-01**: `.env` / `Settings` supports `APP_DOMAIN` (e.g. `infrence.pixelthreader.pro`) and `ALLOWED_ORIGINS` CORS configuration so APIs and invite/reset URLs resolve cleanly on the production domain
+- [x] **PASS-01**: `POST /auth/forgot-password` generates a single-use reset token stored hashed in Supabase Postgres (`password_resets`) and emails `{base_url}/reset-password?token=...` via Resend
+- [x] **PASS-02**: `POST /auth/reset-password` validates and atomically consumes the reset token and updates the user's password in Supabase Auth
+- [x] **PASS-03**: Static UI includes a "Forgot password?" flow on `/login` and a `/reset-password` page (`reset-password.html`) served by FastAPI
 
 ### Snapshot Console
 
@@ -91,10 +91,10 @@ Deferred to future release. Tracked but not in current roadmap.
 | UI-02 | Phase 4 | Complete |
 | DEPL-01 | Phase 5 | Complete |
 | DEPL-02 | Phase 5 | Complete |
-| DOMN-01 | Phase 6 | Pending |
-| PASS-01 | Phase 6 | Pending |
-| PASS-02 | Phase 6 | Pending |
-| PASS-03 | Phase 6 | Pending |
+| DOMN-01 | Phase 6 | Complete |
+| PASS-01 | Phase 6 | Complete |
+| PASS-02 | Phase 6 | Complete |
+| PASS-03 | Phase 6 | Complete |
 | SNAP-01 | Phase 7 | Pending |
 | SNAP-02 | Phase 7 | Pending |
 | SNAP-03 | Phase 7 | Pending |
