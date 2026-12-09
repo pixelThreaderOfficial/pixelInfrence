@@ -1,0 +1,414 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Dashboard — LLM Inference Gateway</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <div class="container">
+    <header class="topbar">
+      <div class="topbar-title">
+        <h1>LLM Inference Gateway</h1>
+        <p>Provider key pool health, 2FA security, and personal API keys</p>
+      </div>
+      <button id="signout-btn" type="button" class="btn btn-secondary">Sign Out</button>
+    </header>
+
+    <section class="card">
+      <div class="section-header">
+        <h2>Provider Key Pool Health</h2>
+        <button id="refresh-health-btn" type="button" class="btn btn-secondary btn-sm">Refresh</button>
+      </div>
+      <div id="health-grid" class="health-grid"></div>
+      <div id="health-status" class="alert hidden" role="status"></div>
+    </section>
+
+    <section class="card">
+      <div class="section-header">
+        <h2>2FA TOTP Security</h2>
+        <button id="enroll-mfa-btn" type="button" class="btn btn-secondary btn-sm">Enroll New Authenticator</button>
+      </div>
+      <p class="muted">Add or rotate a TOTP authenticator factor for your account.</p>
+      <div id="mfa-dashboard-box" class="hidden">
+        <div id="mfa-dashboard-qr" class="qr-box"></div>
+        <div class="form-group">
+          <label>Manual Secret</label>
+          <div id="mfa-dashboard-secret" class="mono key-value"></div>
+        </div>
+        <form id="mfa-dashboard-form" class="inline-form">
+          <div class="form-group">
+            <label for="mfa-dashboard-code">6-Digit Verification Code</label>
+            <input
+              id="mfa-dashboard-code"
+              type="text"
+              inputmode="numeric"
+              pattern="[0-9]{6}"
+              maxlength="6"
+              required
+              placeholder="123456"
+            >
+          </div>
+          <button id="mfa-dashboard-verify-btn" type="submit" class="btn btn-primary">Verify Factor</button>
+        </form>
+      </div>
+      <div id="mfa-dashboard-status" class="alert hidden" role="status"></div>
+    </section>
+
+    <section class="card">
+      <h2>Create API Key</h2>
+      <form id="create-key-form" class="inline-form">
+        <div class="form-group">
+          <label for="key-name">Key Name</label>
+          <input id="key-name" name="name" type="text" required maxlength="100" placeholder="e.g. local-dev">
+        </div>
+        <button id="create-key-btn" type="submit" class="btn btn-primary">Create API Key</button>
+      </form>
+
+      <div id="new-key-banner" class="key-banner hidden">
+        <strong>Copy your new API key now — it will only be shown once:</strong>
+        <div class="key-banner-row">
+          <code id="new-key-value" class="mono key-value"></code>
+          <button id="copy-new-key-btn" type="button" class="btn btn-secondary btn-sm">Copy Key</button>
+        </div>
+      </div>
+      <div id="create-key-status" class="alert hidden" role="status"></div>
+    </section>
+
+    <section class="card">
+      <div class="section-header">
+        <h2>Personal API Keys</h2>
+        <button id="refresh-keys-btn" type="button" class="btn btn-secondary btn-sm">Refresh</button>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Name</th>
+              <th>Prefix</th>
+              <th>Created</th>
+              <th>Last Used</th>
+              <th>Status</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody id="keys-tbody"></tbody>
+        </table>
+      </div>
+      <div id="keys-status" class="alert hidden" role="status"></div>
+    </section>
+
+    <section class="card">
+      <div class="section-header">
+        <h2>Quick Usage (curl)</h2>
+        <button id="copy-curl-btn" type="button" class="btn btn-secondary btn-sm">Copy Snippet</button>
+      </div>
+      <pre id="curl-snippet"></pre>
+      <div id="curl-status" class="alert hidden" role="status"></div>
+    </section>
+  </div>
+
+  <script src="/static/app.js"></script>
+  <script>
+    (function () {
+      "use strict";
+
+      if (!window.GatewayUI.requireAuth()) {
+        return;
+      }
+
+      const signoutBtn = document.getElementById("signout-btn");
+      const refreshHealthBtn = document.getElementById("refresh-health-btn");
+      const healthGrid = document.getElementById("health-grid");
+      const healthStatus = document.getElementById("health-status");
+
+      const enrollMfaBtn = document.getElementById("enroll-mfa-btn");
+      const mfaBox = document.getElementById("mfa-dashboard-box");
+      const mfaQr = document.getElementById("mfa-dashboard-qr");
+      const mfaSecret = document.getElementById("mfa-dashboard-secret");
+      const mfaForm = document.getElementById("mfa-dashboard-form");
+      const mfaCodeInput = document.getElementById("mfa-dashboard-code");
+      const mfaVerifyBtn = document.getElementById("mfa-dashboard-verify-btn");
+      const mfaStatus = document.getElementById("mfa-dashboard-status");
+
+      const createKeyForm = document.getElementById("create-key-form");
+      const keyNameInput = document.getElementById("key-name");
+      const createKeyBtn = document.getElementById("create-key-btn");
+      const newKeyBanner = document.getElementById("new-key-banner");
+      const newKeyValue = document.getElementById("new-key-value");
+      const copyNewKeyBtn = document.getElementById("copy-new-key-btn");
+      const createKeyStatus = document.getElementById("create-key-status");
+
+      const refreshKeysBtn = document.getElementById("refresh-keys-btn");
+      const keysTbody = document.getElementById("keys-tbody");
+      const keysStatus = document.getElementById("keys-status");
+
+      const curlSnippet = document.getElementById("curl-snippet");
+      const copyCurlBtn = document.getElementById("copy-curl-btn");
+      const curlStatus = document.getElementById("curl-status");
+
+      let dashboardMfa = { factorId: "", challengeId: "" };
+
+      const baseUrl = window.location.origin;
+      const snippetText = [
+        "curl -X POST " + baseUrl + "/v1/chat/completions \\",
+        "  -H \"Authorization: Bearer <YOUR_GW_API_KEY>\" \\",
+        "  -H \"Content-Type: application/json\" \\",
+        "  -d '{",
+        "    \"messages\": [{\"role\": \"user\", \"content\": \"Hello!\"}],",
+        "    \"max_tokens\": 256,",
+        "    \"temperature\": 0.7",
+        "  }'",
+      ].join("\n");
+      curlSnippet.textContent = snippetText;
+
+      signoutBtn.addEventListener("click", function () {
+        window.GatewayUI.clearSession();
+        window.location.replace("/login");
+      });
+
+      function formatTimestamp(iso) {
+        if (!iso) {
+          return "—";
+        }
+        const date = new Date(iso);
+        return Number.isNaN(date.getTime()) ? String(iso) : date.toLocaleString();
+      }
+
+      async function loadHealth() {
+        window.GatewayUI.setStatus(healthStatus, "", "info");
+        try {
+          const data = await window.GatewayUI.apiFetch("/health", {
+            auth: false,
+            redirectOnAuthError: false,
+          });
+          const providers = (data && data.providers) || {};
+          const order = ["groq", "gemini", "nvidia"];
+          const names = Array.from(new Set(order.concat(Object.keys(providers))));
+          healthGrid.replaceChildren();
+
+          names.forEach(function (name) {
+            const counts = providers[name] || { active: 0, cooldown: 0 };
+            const card = document.createElement("div");
+            card.className = "health-item";
+
+            const title = document.createElement("div");
+            title.className = "health-provider";
+            title.textContent = name;
+
+            const badges = document.createElement("div");
+            badges.className = "badge-row";
+
+            const activeBadge = document.createElement("span");
+            activeBadge.className = "badge badge-active";
+            activeBadge.textContent = "Active: " + String(counts.active || 0);
+
+            const cooldownBadge = document.createElement("span");
+            cooldownBadge.className = "badge badge-cooldown";
+            cooldownBadge.textContent = "Cooldown: " + String(counts.cooldown || 0);
+
+            badges.appendChild(activeBadge);
+            badges.appendChild(cooldownBadge);
+            card.appendChild(title);
+            card.appendChild(badges);
+            healthGrid.appendChild(card);
+          });
+        } catch (err) {
+          window.GatewayUI.setStatus(healthStatus, err.message || "Failed to load health", "error");
+        }
+      }
+
+      async function loadKeys() {
+        window.GatewayUI.setStatus(keysStatus, "", "info");
+        try {
+          const data = await window.GatewayUI.apiFetch("/keys");
+          const keys = (data && data.keys) || [];
+          keysTbody.replaceChildren();
+
+          if (keys.length === 0) {
+            const row = document.createElement("tr");
+            const cell = document.createElement("td");
+            cell.colSpan = 6;
+            cell.className = "muted";
+            cell.textContent = "No API keys yet. Create one above.";
+            row.appendChild(cell);
+            keysTbody.appendChild(row);
+            return;
+          }
+
+          keys.forEach(function (item) {
+            const row = document.createElement("tr");
+
+            const nameTd = document.createElement("td");
+            nameTd.textContent = item.name || "";
+
+            const prefixTd = document.createElement("td");
+            prefixTd.className = "mono";
+            prefixTd.textContent = item.key_prefix || "";
+
+            const createdTd = document.createElement("td");
+            createdTd.textContent = formatTimestamp(item.created_at);
+
+            const lastUsedTd = document.createElement("td");
+            lastUsedTd.textContent = formatTimestamp(item.last_used_at);
+
+            const statusTd = document.createElement("td");
+            const badge = document.createElement("span");
+            if (item.revoked_at) {
+              badge.className = "badge badge-revoked";
+              badge.textContent = "Revoked";
+            } else {
+              badge.className = "badge badge-active";
+              badge.textContent = "Active";
+            }
+            statusTd.appendChild(badge);
+
+            const actionTd = document.createElement("td");
+            if (!item.revoked_at) {
+              const revokeBtn = document.createElement("button");
+              revokeBtn.type = "button";
+              revokeBtn.className = "btn btn-danger btn-sm";
+              revokeBtn.textContent = "Revoke";
+              revokeBtn.addEventListener("click", async function () {
+                revokeBtn.disabled = true;
+                try {
+                  await window.GatewayUI.apiFetch("/keys/" + encodeURIComponent(item.id), {
+                    method: "DELETE",
+                  });
+                  await loadKeys();
+                } catch (err) {
+                  window.GatewayUI.setStatus(keysStatus, err.message || "Failed to revoke key", "error");
+                  revokeBtn.disabled = false;
+                }
+              });
+              actionTd.appendChild(revokeBtn);
+            } else {
+              const noneSpan = document.createElement("span");
+              noneSpan.className = "muted";
+              noneSpan.textContent = "—";
+              actionTd.appendChild(noneSpan);
+            }
+
+            row.appendChild(nameTd);
+            row.appendChild(prefixTd);
+            row.appendChild(createdTd);
+            row.appendChild(lastUsedTd);
+            row.appendChild(statusTd);
+            row.appendChild(actionTd);
+            keysTbody.appendChild(row);
+          });
+        } catch (err) {
+          window.GatewayUI.setStatus(keysStatus, err.message || "Failed to load keys", "error");
+        }
+      }
+
+      enrollMfaBtn.addEventListener("click", async function () {
+        window.GatewayUI.setStatus(mfaStatus, "", "info");
+        enrollMfaBtn.disabled = true;
+        try {
+          const enrolled = await window.GatewayUI.apiFetch("/auth/mfa/enroll", {
+            method: "POST",
+            body: { friendly_name: "Gateway TOTP" },
+          });
+          const challenged = await window.GatewayUI.apiFetch("/auth/mfa/challenge", {
+            method: "POST",
+            body: { factor_id: enrolled.factor_id },
+          });
+          dashboardMfa.factorId = enrolled.factor_id;
+          dashboardMfa.challengeId = challenged.challenge_id;
+          window.GatewayUI.renderQrCode(mfaQr, enrolled.qr_code);
+          mfaSecret.textContent = enrolled.secret || "";
+          mfaBox.classList.remove("hidden");
+          mfaCodeInput.focus();
+        } catch (err) {
+          window.GatewayUI.setStatus(mfaStatus, err.message || "Failed to enroll 2FA", "error");
+        } finally {
+          enrollMfaBtn.disabled = false;
+        }
+      });
+
+      mfaForm.addEventListener("submit", async function (event) {
+        event.preventDefault();
+        window.GatewayUI.setStatus(mfaStatus, "", "info");
+        mfaVerifyBtn.disabled = true;
+        try {
+          const verified = await window.GatewayUI.apiFetch("/auth/mfa/verify", {
+            method: "POST",
+            body: {
+              factor_id: dashboardMfa.factorId,
+              challenge_id: dashboardMfa.challengeId,
+              code: mfaCodeInput.value.trim(),
+            },
+          });
+          window.GatewayUI.setSession({
+            access_token: verified.access_token,
+            refresh_token: verified.refresh_token,
+            aal: verified.aal || "aal2",
+          });
+          mfaForm.reset();
+          mfaBox.classList.add("hidden");
+          window.GatewayUI.setStatus(mfaStatus, "2FA authenticator verified and active.", "success");
+        } catch (err) {
+          window.GatewayUI.setStatus(mfaStatus, err.message || "2FA verification failed", "error");
+        } finally {
+          mfaVerifyBtn.disabled = false;
+        }
+      });
+
+      createKeyForm.addEventListener("submit", async function (event) {
+        event.preventDefault();
+        window.GatewayUI.setStatus(createKeyStatus, "", "info");
+        newKeyBanner.classList.add("hidden");
+        createKeyBtn.disabled = true;
+
+        try {
+          const created = await window.GatewayUI.apiFetch("/keys", {
+            method: "POST",
+            body: { name: keyNameInput.value.trim() },
+          });
+          newKeyValue.textContent = created.api_key || "";
+          newKeyBanner.classList.remove("hidden");
+          createKeyForm.reset();
+          await loadKeys();
+        } catch (err) {
+          window.GatewayUI.setStatus(createKeyStatus, err.message || "Failed to create API key", "error");
+        } finally {
+          createKeyBtn.disabled = false;
+        }
+      });
+
+      copyNewKeyBtn.addEventListener("click", async function () {
+        if (!newKeyValue.textContent) {
+          return;
+        }
+        try {
+          await navigator.clipboard.writeText(newKeyValue.textContent);
+          copyNewKeyBtn.textContent = "Copied";
+          window.setTimeout(function () {
+            copyNewKeyBtn.textContent = "Copy Key";
+          }, 1500);
+        } catch (_err) {
+          window.GatewayUI.setStatus(createKeyStatus, "Clipboard copy failed; copy the key manually.", "error");
+        }
+      });
+
+      copyCurlBtn.addEventListener("click", async function () {
+        window.GatewayUI.setStatus(curlStatus, "", "info");
+        try {
+          await navigator.clipboard.writeText(snippetText);
+          window.GatewayUI.setStatus(curlStatus, "Copied curl snippet to clipboard.", "success");
+        } catch (_err) {
+          window.GatewayUI.setStatus(curlStatus, "Clipboard copy failed; copy the snippet manually.", "error");
+        }
+      });
+
+      refreshHealthBtn.addEventListener("click", loadHealth);
+      refreshKeysBtn.addEventListener("click", loadKeys);
+
+      loadHealth();
+      loadKeys();
+    })();
+  </script>
+</body>
+</html>

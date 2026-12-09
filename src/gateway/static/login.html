@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Sign In — LLM Inference Gateway</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <main class="page-center">
+    <section class="auth-card">
+      <h1>Sign In</h1>
+      <p class="subtitle">Authenticate with your email, password, and 2FA TOTP code.</p>
+
+      <form id="login-form">
+        <div class="form-group">
+          <label for="email">Email</label>
+          <input id="email" name="email" type="email" required autocomplete="email" placeholder="you@example.com">
+        </div>
+
+        <div class="form-group">
+          <label for="password">Password</label>
+          <input id="password" name="password" type="password" required autocomplete="current-password" placeholder="••••••••">
+        </div>
+
+        <button id="login-submit" type="submit" class="btn btn-primary btn-block">Continue</button>
+      </form>
+
+      <div id="mfa-section" class="hidden">
+        <div id="mfa-enroll-box" class="hidden">
+          <h2>Set Up 2FA Authenticator</h2>
+          <p class="muted">Scan this QR code with your authenticator app, or enter the secret manually.</p>
+          <div id="mfa-qr" class="qr-box"></div>
+          <div class="form-group">
+            <label>Manual Secret</label>
+            <div id="mfa-secret" class="mono key-value"></div>
+          </div>
+          <div class="form-group">
+            <label>Provisioning URI</label>
+            <div id="mfa-uri" class="mono key-value"></div>
+          </div>
+        </div>
+
+        <form id="mfa-form">
+          <div class="form-group">
+            <label for="totp-code">6-Digit TOTP Code</label>
+            <input
+              id="totp-code"
+              name="code"
+              type="text"
+              inputmode="numeric"
+              pattern="[0-9]{6}"
+              maxlength="6"
+              required
+              autocomplete="one-time-code"
+              placeholder="123456"
+            >
+          </div>
+          <button id="mfa-submit" type="submit" class="btn btn-primary btn-block">Verify 2FA &amp; Sign In</button>
+        </form>
+      </div>
+
+      <div id="login-status" class="alert hidden" role="status"></div>
+
+      <p class="footer-link">
+        Have an invite token? <a href="/signup">Accept invite</a>
+      </p>
+    </section>
+  </main>
+
+  <script src="/static/app.js"></script>
+  <script>
+    (function () {
+      "use strict";
+
+      const existing = window.GatewayUI.getSession();
+      if (existing && existing.access_token && existing.aal === "aal2") {
+        window.location.replace("/dashboard");
+        return;
+      }
+
+      const loginForm = document.getElementById("login-form");
+      const emailInput = document.getElementById("email");
+      const passwordInput = document.getElementById("password");
+      const loginSubmit = document.getElementById("login-submit");
+
+      const mfaSection = document.getElementById("mfa-section");
+      const mfaEnrollBox = document.getElementById("mfa-enroll-box");
+      const mfaQr = document.getElementById("mfa-qr");
+      const mfaSecret = document.getElementById("mfa-secret");
+      const mfaUri = document.getElementById("mfa-uri");
+      const mfaForm = document.getElementById("mfa-form");
+      const totpInput = document.getElementById("totp-code");
+      const mfaSubmit = document.getElementById("mfa-submit");
+      const statusEl = document.getElementById("login-status");
+
+      let pendingAuth = {
+        accessToken: "",
+        refreshToken: "",
+        factorId: "",
+        challengeId: "",
+      };
+
+      loginForm.addEventListener("submit", async function (event) {
+        event.preventDefault();
+        window.GatewayUI.setStatus(statusEl, "", "info");
+        loginSubmit.disabled = true;
+
+        try {
+          const data = await window.GatewayUI.apiFetch("/auth/login", {
+            method: "POST",
+            auth: false,
+            redirectOnAuthError: false,
+            body: {
+              email: emailInput.value.trim(),
+              password: passwordInput.value,
+            },
+          });
+
+          pendingAuth.accessToken = data.access_token || "";
+          pendingAuth.refreshToken = data.refresh_token || "";
+
+          if (data.aal === "aal2") {
+            window.GatewayUI.setSession({
+              access_token: data.access_token,
+              refresh_token: data.refresh_token,
+              aal: data.aal,
+            });
+            window.location.replace("/dashboard");
+            return;
+          }
+
+          let factorId = "";
+          if (data.mfa_enrolled && Array.isArray(data.factors) && data.factors.length > 0) {
+            factorId = data.factors[0].id || data.factors[0].factor_id || "";
+            mfaEnrollBox.classList.add("hidden");
+          } else {
+            const enrollData = await window.GatewayUI.apiFetch("/auth/mfa/enroll", {
+              method: "POST",
+              token: pendingAuth.accessToken,
+              refreshToken: pendingAuth.refreshToken,
+              redirectOnAuthError: false,
+              body: { friendly_name: "Gateway TOTP" },
+            });
+            factorId = enrollData.factor_id;
+            window.GatewayUI.renderQrCode(mfaQr, enrollData.qr_code);
+            mfaSecret.textContent = enrollData.secret || "";
+            mfaUri.textContent = enrollData.uri || "";
+            mfaEnrollBox.classList.remove("hidden");
+          }
+
+          const challengeData = await window.GatewayUI.apiFetch("/auth/mfa/challenge", {
+            method: "POST",
+            token: pendingAuth.accessToken,
+            refreshToken: pendingAuth.refreshToken,
+            redirectOnAuthError: false,
+            body: { factor_id: factorId },
+          });
+
+          pendingAuth.factorId = factorId;
+          pendingAuth.challengeId = challengeData.challenge_id;
+
+          loginForm.classList.add("hidden");
+          mfaSection.classList.remove("hidden");
+          totpInput.focus();
+        } catch (err) {
+          window.GatewayUI.setStatus(statusEl, err.message || "Sign in failed", "error");
+        } finally {
+          loginSubmit.disabled = false;
+        }
+      });
+
+      mfaForm.addEventListener("submit", async function (event) {
+        event.preventDefault();
+        window.GatewayUI.setStatus(statusEl, "", "info");
+        mfaSubmit.disabled = true;
+
+        try {
+          const verified = await window.GatewayUI.apiFetch("/auth/mfa/verify", {
+            method: "POST",
+            token: pendingAuth.accessToken,
+            refreshToken: pendingAuth.refreshToken,
+            redirectOnAuthError: false,
+            body: {
+              factor_id: pendingAuth.factorId,
+              challenge_id: pendingAuth.challengeId,
+              code: totpInput.value.trim(),
+            },
+          });
+
+          window.GatewayUI.setSession({
+            access_token: verified.access_token,
+            refresh_token: verified.refresh_token,
+            aal: verified.aal || "aal2",
+          });
+          window.location.replace("/dashboard");
+        } catch (err) {
+          window.GatewayUI.setStatus(statusEl, err.message || "2FA verification failed", "error");
+        } finally {
+          mfaSubmit.disabled = false;
+        }
+      });
+    })();
+  </script>
+</body>
+</html>
