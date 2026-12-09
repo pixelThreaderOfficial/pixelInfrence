@@ -2,14 +2,14 @@
 gsd_state_version: "1.0"
 current_phase: 3 — Supabase Auth, 2FA TOTP & Resend Invites
 status: planning
-stopped_at: Phase 2 complete, ready to plan Phase 3
-last_updated: "2026-12-09T15:24:08.093Z"
-state_head: fc0f0fd3ce093f806ca1a0a220e3ffcebfa43453
+stopped_at: Completed 03-01-PLAN.md
+last_updated: "2026-12-09T16:07:26.456Z"
+state_head: dda3eb23e8802ca57828f5cd1cc0aa7fd3ce9090
 progress:
   total_phases: 5
   completed_phases: 1
-  total_plans: 2
-  completed_plans: 2
+  total_plans: 3
+  completed_plans: 3
   percent: 20
 current_phase_name: Supabase Auth, 2FA TOTP & Resend Invites
 ---
@@ -42,9 +42,16 @@ current_phase_name: Supabase Auth, 2FA TOTP & Resend Invites
 | Plan | Duration | Tasks | Files |
 |------|----------|-------|-------|
 | Phase 2 P1 | 6m | 3 tasks | 7 files |
+| Phase 03 P01 | 6m | 3 tasks | 9 files |
 
 ## Session
 
-**Last session:** 2026-12-09T15:22:30.399Z
-**Stopped at:** Phase 2 complete, ready to plan Phase 3
+**Last session:** 2026-12-09T16:07:26.395Z
+**Stopped at:** Completed 03-01-PLAN.md
 **Resume file:** None
+
+## Decisions
+
+- [Phase 03]: Lazy Supabase client initialization in SupabaseGatewayStore and SupabaseAuthService so create_app(Settings(_env_file=None)) succeeds without live credentials
+- [Phase 03]: Ephemeral per-call Supabase client with set_session() for auth.mfa.{enroll,challenge,verify} to avoid shared mutable session state
+- [Phase 03]: Resilient try/except around touch_api_key_last_used and log_usage so transient Postgres errors never fail a 200 completion

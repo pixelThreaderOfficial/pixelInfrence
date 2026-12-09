@@ -23,10 +23,10 @@ Requirements for initial release. Each maps to roadmap phases.
 
 ### Authentication, Invites & API Keys
 
-- [ ] **AUTH-01**: Admin endpoint (`POST /admin/invite`) protected by admin secret generates a single-use signup link and emails it to the invited user via Resend
-- [ ] **AUTH-02**: Supabase Auth manages user signup, login, and JWT session issuance with 2FA TOTP enrollment and verification required
-- [ ] **AUTH-03**: Authenticated users can create, list, and revoke personal gateway API keys stored as secure hashes in Supabase Postgres
-- [ ] **AUTH-04**: Completion endpoint (`POST /v1/chat/completions`) authenticates incoming requests via `Authorization: Bearer <user_api_key>` against Supabase Postgres and logs request usage
+- [x] **AUTH-01**: Admin endpoint (`POST /admin/invite`) protected by admin secret generates a single-use signup link and emails it to the invited user via Resend
+- [x] **AUTH-02**: Supabase Auth manages user signup, login, and JWT session issuance with 2FA TOTP enrollment and verification required
+- [x] **AUTH-03**: Authenticated users can create, list, and revoke personal gateway API keys stored as secure hashes in Supabase Postgres
+- [x] **AUTH-04**: Completion endpoint (`POST /v1/chat/completions`) authenticates incoming requests via `Authorization: Bearer <user_api_key>` against Supabase Postgres and logs request usage
 
 ### Static Web UI (FastAPI)
 
@@ -66,10 +66,10 @@ Deferred to future release. Tracked but not in current roadmap.
 | ROUT-03 | Phase 2 | Complete |
 | ROUT-04 | Phase 2 | Complete |
 | ROUT-05 | Phase 2 | Complete |
-| AUTH-01 | Phase 3 | Pending |
-| AUTH-02 | Phase 3 | Pending |
-| AUTH-03 | Phase 3 | Pending |
-| AUTH-04 | Phase 3 | Pending |
+| AUTH-01 | Phase 3 | Complete |
+| AUTH-02 | Phase 3 | Complete |
+| AUTH-03 | Phase 3 | Complete |
+| AUTH-04 | Phase 3 | Complete |
 | UI-01 | Phase 4 | Pending |
 | UI-02 | Phase 4 | Pending |
 | DEPL-01 | Phase 5 | Pending |
