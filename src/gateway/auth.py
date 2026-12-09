@@ -24,7 +24,14 @@ logger = logging.getLogger("gateway.auth")
 
 
 def hash_token(raw: str) -> str:
-    """Return the lowercase SHA-256 hex digest of a raw token or API key."""
+    """Compute the lowercase SHA-256 hex digest of a raw token or API key.
+
+    Args:
+        raw: Plaintext invite token, reset token, or gateway API key.
+
+    Returns:
+        64-character lowercase hexadecimal SHA-256 digest.
+    """
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
@@ -34,7 +41,12 @@ def generate_invite_token() -> str:
 
 
 def generate_gateway_api_key() -> tuple[str, str, str]:
-    """Generate a personal gateway API key, its display prefix, and SHA-256 hash."""
+    """Generate a personal gateway API key, its display prefix, and SHA-256 hash.
+
+    Returns:
+        Tuple of `(raw_key, key_prefix, key_hash)` where `raw_key` is shown to
+        the user once and only `key_prefix` + `key_hash` are persisted.
+    """
     raw = f"gw_{secrets.token_urlsafe(32)}"
     prefix = raw[:10]
     key_hash = hash_token(raw)
@@ -42,7 +54,15 @@ def generate_gateway_api_key() -> tuple[str, str, str]:
 
 
 def verify_admin_secret(provided: str | None, expected: str) -> bool:
-    """Constant-time verification of the admin secret header."""
+    """Perform constant-time verification of the `X-Admin-Secret` header.
+
+    Args:
+        provided: Secret header supplied by the caller.
+        expected: Configured `ADMIN_SECRET` value.
+
+    Returns:
+        `True` if both are non-empty and match in constant time; `False` otherwise.
+    """
     if not provided or not expected:
         return False
     return hmac.compare_digest(provided.encode("utf-8"), expected.encode("utf-8"))
@@ -388,7 +408,19 @@ class AuthenticatedUser:
 
 
 def decode_supabase_jwt(token: str, settings: Settings) -> AuthenticatedUser:
-    """Validate an HS256 Supabase JWT and return the authenticated user."""
+    """Validate an HS256 Supabase JWT and return the authenticated user.
+
+    Args:
+        token: Raw Bearer JWT string.
+        settings: Application `Settings` containing `supabase_jwt_secret`.
+
+    Returns:
+        `AuthenticatedUser` populated with `user_id`, `email`, and `aal`.
+
+    Raises:
+        HTTPException: With status `401` if verification is unconfigured, the
+            signature/audience is invalid, or the `sub` claim is missing.
+    """
     secret = settings.supabase_jwt_secret.get_secret_value().strip()
     if not secret:
         raise HTTPException(
@@ -448,7 +480,17 @@ def get_current_user_any_aal(request: Request) -> AuthenticatedUser:
 def get_current_user(
     user: AuthenticatedUser = Depends(get_current_user_any_aal),
 ) -> AuthenticatedUser:
-    """FastAPI dependency requiring an AAL2 (2FA TOTP verified) Supabase JWT."""
+    """FastAPI dependency requiring an AAL2 (2FA TOTP verified) Supabase JWT.
+
+    Args:
+        user: Verified user extracted from the Bearer JWT.
+
+    Returns:
+        The authenticated AAL2 user.
+
+    Raises:
+        HTTPException: With status `403` if `user.aal != "aal2"`.
+    """
     if user.aal != "aal2":
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -478,7 +520,16 @@ class SlidingWindowRateLimiter:
         self._buckets: dict[str, deque[float]] = {}
 
     def check(self, key: str, *, limit: int, window_seconds: float) -> bool:
-        """Return True and record hit if under limit, else False."""
+        """Check whether a caller key is within its sliding-window rate limit.
+
+        Args:
+            key: Scoped rate-limit bucket key (e.g., `login:<ip>`).
+            limit: Maximum allowed requests within `window_seconds`.
+            window_seconds: Sliding window duration in seconds.
+
+        Returns:
+            `True` if allowed (and records the hit); `False` if rate-limited.
+        """
         now = time.monotonic()
         cutoff = now - window_seconds
         with self._lock:

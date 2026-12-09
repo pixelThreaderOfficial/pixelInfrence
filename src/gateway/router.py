@@ -50,7 +50,15 @@ class UpstreamProviderError(Exception):
 
 
 def is_retryable_provider_error(exc: Exception) -> bool:
-    """Return True if an upstream exception indicates a 429, quota, rate-limit, or transient error."""
+    """Determine whether an upstream exception warrants key cooldown and retry.
+
+    Args:
+        exc: Exception raised by a LangChain chat model invocation.
+
+    Returns:
+        `True` for HTTP 429/502/503/504 status codes or quota/rate-limit error
+        messages; `False` for permanent client/validation errors.
+    """
     for attr in ("status_code", "code"):
         val = getattr(exc, attr, None)
         if isinstance(val, int) and val in _RETRYABLE_STATUS_CODES:
@@ -144,7 +152,17 @@ class KeyPoolManager:
         pinned_provider: ProviderName | None = None,
         excluded: set[tuple[str, int]] | None = None,
     ) -> KeySlot | None:
-        """Select the next eligible active KeySlot using round-robin balancing."""
+        """Select the next eligible active `KeySlot` using round-robin balancing.
+
+        Args:
+            pinned_provider: Optional provider name to restrict selection to.
+            excluded: Set of `(provider, key_index)` pairs already attempted in
+                the current request.
+
+        Returns:
+            An active `KeySlot` if one is available, or `None` when all eligible
+            keys are in cooldown or unconfigured.
+        """
         excluded_set = excluded or set()
         with self._lock:
             now = self._clock()
@@ -169,7 +187,12 @@ class KeyPoolManager:
             return None
 
     def mark_cooldown(self, provider: ProviderName, key_index: int) -> None:
-        """Place the specified key into temporary cooldown and notify listeners."""
+        """Place the specified key into temporary cooldown and notify listeners.
+
+        Args:
+            provider: Upstream provider identifier.
+            key_index: Zero-based index of the key slot to cool down.
+        """
         with self._lock:
             now = self._clock()
             self._expire_elapsed_locked(now)
@@ -196,7 +219,12 @@ class KeyPoolManager:
             return self._counts_locked(now)
 
     def snapshot_slots(self) -> dict[str, list[dict[str, Any]]]:
-        """Return safe per-provider slot diagnostics (never exposing raw secrets)."""
+        """Return safe per-provider slot diagnostics without exposing raw secrets.
+
+        Returns:
+            Mapping from provider name to a list of slot status dictionaries
+            (`index`, `status`, `cooldown_remaining_seconds`).
+        """
         with self._lock:
             now = self._clock()
             self._expire_elapsed_locked(now)
@@ -347,7 +375,21 @@ class GatewayRouter:
         return "retry"
 
     async def complete(self, request: ChatCompletionRequest) -> ChatCompletionResponse:
-        """Execute a non-streaming chat completion request through the LangGraph router."""
+        """Execute a non-streaming chat completion request via the LangGraph router.
+
+        Args:
+            request: Validated OpenAI-compatible completion request.
+
+        Returns:
+            Completed `ChatCompletionResponse` including provider, model, and
+            token usage metadata.
+
+        Raises:
+            UpstreamProviderError: If the upstream provider fails with a
+                non-retryable error.
+            AllKeysExhaustedError: If all eligible API keys are in cooldown or
+                unconfigured.
+        """
         initial_state: RouterState = {
             "messages": convert_messages(request.messages),
             "pinned_provider": request.provider,

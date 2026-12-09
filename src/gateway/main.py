@@ -90,7 +90,15 @@ def _aggregate_usage(
     logs: list[dict[str, Any]],
     history_limit: int = 50,
 ) -> dict[str, Any]:
-    """Aggregate usage_logs into totals, per-model breakdown, and recent history."""
+    """Aggregate `usage_logs` into totals, per-model breakdown, and recent history.
+
+    Args:
+        logs: Raw `usage_logs` rows ordered newest-first.
+        history_limit: Maximum number of recent log rows to include in `history`.
+
+    Returns:
+        Dictionary with `totals`, `by_model`, and `history` keys.
+    """
     totals = {
         "requests": 0,
         "prompt_tokens": 0,
@@ -327,7 +335,24 @@ def create_app(
     auth_service: AuthService | None = None,
     email_sender: EmailSender | None = None,
 ) -> FastAPI:
-    """Create and configure the FastAPI gateway application."""
+    """Create and configure the FastAPI gateway application.
+
+    Args:
+        settings: Optional pre-built `Settings` instance (defaults to `.env`).
+        model_factory: Factory callable used by `GatewayRouter` to build LangChain
+            chat models.
+        clock: Optional monotonic clock callable for deterministic cooldown tests.
+        store: Optional `GatewayStore` implementation (defaults to
+            `SupabaseGatewayStore`).
+        auth_service: Optional `AuthService` implementation (defaults to
+            `SupabaseAuthService`).
+        email_sender: Optional `EmailSender` implementation (defaults to
+            `ResendEmailSender`).
+
+    Returns:
+        Configured `FastAPI` application instance with middleware, UI routes,
+        and API endpoints registered.
+    """
     resolved_settings = settings or get_settings()
     resolved_store: GatewayStore = store or SupabaseGatewayStore(resolved_settings)
     resolved_auth: AuthService = auth_service or SupabaseAuthService(resolved_settings)

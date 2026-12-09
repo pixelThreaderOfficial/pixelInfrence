@@ -23,7 +23,21 @@ def build_chat_model(
     temperature: float | None = None,
     max_tokens: int | None = None,
 ) -> BaseChatModel:
-    """Instantiate a LangChain chat model for the given provider and credentials."""
+    """Instantiate a LangChain chat model for the given provider and credentials.
+
+    Args:
+        provider: Target upstream provider identifier (`groq`, `gemini`, or `nvidia`).
+        api_key: Secret API key for the selected provider.
+        model: Upstream model identifier to invoke.
+        temperature: Optional sampling temperature override.
+        max_tokens: Optional maximum completion token limit.
+
+    Returns:
+        Configured LangChain `BaseChatModel` instance.
+
+    Raises:
+        ValueError: If `provider` is not one of the supported providers.
+    """
     kwargs: dict[str, Any] = {"model": model}
     if temperature is not None:
         kwargs["temperature"] = temperature
@@ -35,6 +49,7 @@ def build_chat_model(
 
     if provider == "gemini":
         if max_tokens is not None:
+            # Gemini's LangChain wrapper uses `max_output_tokens` rather than `max_tokens`.
             kwargs["max_output_tokens"] = max_tokens
         return ChatGoogleGenerativeAI(google_api_key=api_key, **kwargs)
 
@@ -47,7 +62,14 @@ def build_chat_model(
 
 
 def convert_messages(messages: list[ChatMessage]) -> list[BaseMessage]:
-    """Convert OpenAI-style ChatMessage objects into LangChain BaseMessage instances."""
+    """Convert OpenAI-style `ChatMessage` objects into LangChain messages.
+
+    Args:
+        messages: Ordered list of role/content messages from the API request.
+
+    Returns:
+        Equivalent list of LangChain `BaseMessage` instances.
+    """
     role_map = {
         "system": SystemMessage,
         "user": HumanMessage,
@@ -61,7 +83,18 @@ def convert_messages(messages: list[ChatMessage]) -> list[BaseMessage]:
 
 
 def extract_usage(ai_message: BaseMessage) -> UsageInfo:
-    """Extract token usage counts from a LangChain AIMessage, defaulting missing values to 0."""
+    """Extract token usage counts from a LangChain `AIMessage`.
+
+    Checks LangChain's normalized `usage_metadata` first, then falls back to
+    provider-specific `response_metadata["token_usage"]`. Missing values default
+    to `0`.
+
+    Args:
+        ai_message: Response message returned by a LangChain chat model.
+
+    Returns:
+        Normalized `UsageInfo` with prompt, completion, and total token counts.
+    """
     usage_meta = getattr(ai_message, "usage_metadata", None)
     if isinstance(usage_meta, dict) and usage_meta:
         prompt_tokens = int(usage_meta.get("input_tokens") or 0)

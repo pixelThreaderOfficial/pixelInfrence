@@ -90,7 +90,17 @@ class DebugLogStore:
         message: str,
         request_id: str | None = None,
     ) -> LogEntry:
-        """Append a secret-redacted log entry to the ring buffer."""
+        """Append a secret-redacted log entry to the ring buffer.
+
+        Args:
+            level: Log severity name (e.g., `INFO`, `WARNING`, `ERROR`).
+            logger_name: Name of the emitting Python logger.
+            message: Raw log message before secret redaction.
+            request_id: Optional request correlation ID; defaults to active context.
+
+        Returns:
+            The stored `LogEntry` instance.
+        """
         entry = LogEntry(
             id=f"log_{uuid.uuid4().hex[:10]}",
             timestamp=datetime.now(timezone.utc).isoformat(),
@@ -116,7 +126,25 @@ class DebugLogStore:
         provider: str = "",
         model: str = "",
     ) -> ErrorEvent:
-        """Record an error or exception into the deduplicated error cache."""
+        """Record an error or exception into the deduplicated error cache.
+
+        Repeated occurrences sharing `(method, path, status_code, error_type, message[:200])`
+        increment `count` and refresh `last_seen_at` rather than creating duplicates.
+
+        Args:
+            method: HTTP method of the failing request.
+            path: URL path of the failing request.
+            status_code: HTTP status code associated with the error.
+            error_type: Exception class or error category name.
+            message: Raw error message (redacted before storage).
+            exc: Optional exception instance used to format a redacted traceback.
+            request_id: Optional request correlation ID; defaults to active context.
+            provider: Optional upstream LLM provider name.
+            model: Optional upstream LLM model name.
+
+        Returns:
+            The created or updated `ErrorEvent`.
+        """
         now = datetime.now(timezone.utc).isoformat()
         redacted_msg = self._redact(message)
         tb_text = ""
@@ -167,7 +195,17 @@ class DebugLogStore:
         search: str | None = None,
         limit: int = 100,
     ) -> list[dict[str, Any]]:
-        """Return newest-first filtered log entries."""
+        """Return newest-first filtered log entries.
+
+        Args:
+            level: Optional severity filter (`INFO`, `WARNING`, `ERROR`, or `ALL`).
+            search: Optional case-insensitive substring matched against logger,
+                message, or `request_id`.
+            limit: Maximum number of log dictionaries to return.
+
+        Returns:
+            List of serialized `LogEntry` dictionaries ordered newest-first.
+        """
         level_filter = level.strip().upper() if level else ""
         search_filter = search.strip().lower() if search else ""
         with self._lock:

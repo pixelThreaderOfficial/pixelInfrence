@@ -18,7 +18,14 @@ _PROVIDER_FIELDS: tuple[tuple[str, str, str], ...] = (
 
 
 def _extract_raw_keys(value: Any) -> list[str]:
-    """Normalize a comma-separated string or sequence into raw key strings."""
+    """Normalize a comma-separated string or sequence into raw key strings.
+
+    Args:
+        value: Raw environment value (string, sequence, or `None`).
+
+    Returns:
+        List of stripped, non-empty key strings.
+    """
     if value is None:
         return []
     if isinstance(value, str):
@@ -37,7 +44,14 @@ def _extract_raw_keys(value: Any) -> list[str]:
 
 
 def _collect_indexed_env_keys(prefix: str) -> list[str]:
-    """Collect indexed environment variables (e.g. GROQ_API_KEY_1..N) in numeric order."""
+    """Collect indexed environment variables (e.g. `GROQ_API_KEY_1..N`) in numeric order.
+
+    Args:
+        prefix: Environment variable prefix ending with an underscore.
+
+    Returns:
+        Ordered list of non-empty key strings sorted by numeric suffix.
+    """
     pattern = re.compile(rf"^{re.escape(prefix)}(\d+)$")
     matches: list[tuple[int, str]] = []
     for env_name, env_value in os.environ.items():
@@ -49,7 +63,14 @@ def _collect_indexed_env_keys(prefix: str) -> list[str]:
 
 
 def _deduplicate_secret_keys(raw_keys: list[str]) -> list[SecretStr]:
-    """Trim, deduplicate preserving order, and wrap keys in SecretStr."""
+    """Trim, deduplicate preserving order, and wrap keys in `SecretStr`.
+
+    Args:
+        raw_keys: Unvalidated raw API key strings.
+
+    Returns:
+        Ordered list of unique `SecretStr` instances.
+    """
     seen: set[str] = set()
     result: list[SecretStr] = []
     for key in raw_keys:
@@ -121,7 +142,17 @@ class Settings(BaseSettings):
         }
 
     def default_model_for(self, provider: str) -> str:
-        """Return the configured default model name for a supported provider."""
+        """Return the configured default model name for a supported provider.
+
+        Args:
+            provider: Provider identifier (`groq`, `gemini`, or `nvidia`).
+
+        Returns:
+            Default model name string configured for `provider`.
+
+        Raises:
+            ValueError: If `provider` is unsupported.
+        """
         mapping = {
             "groq": self.groq_default_model,
             "gemini": self.gemini_default_model,
@@ -132,7 +163,17 @@ class Settings(BaseSettings):
         return mapping[provider]
 
     def provider_keys_for(self, provider: str) -> list[SecretStr]:
-        """Return the configured SecretStr API key list for a supported provider."""
+        """Return a copy of the `SecretStr` API key list for a supported provider.
+
+        Args:
+            provider: Provider identifier (`groq`, `gemini`, or `nvidia`).
+
+        Returns:
+            List of `SecretStr` keys configured for `provider`.
+
+        Raises:
+            ValueError: If `provider` is unsupported.
+        """
         mapping = {
             "groq": self.groq_api_keys,
             "gemini": self.gemini_api_keys,
@@ -143,9 +184,14 @@ class Settings(BaseSettings):
         return list(mapping[provider])
 
     def resolved_base_url(self) -> str:
-        """Resolve public base URL from app_domain or app_base_url."""
+        """Resolve public base URL from `app_domain` or `app_base_url`.
+
+        Returns:
+            Canonical HTTPS/HTTP base URL without a trailing slash.
+        """
         domain = re.sub(r"^https?://", "", self.app_domain.strip(), flags=re.IGNORECASE).strip("/")
         base = self.app_base_url.strip().rstrip("/")
+        # Prefer https://<APP_DOMAIN> when APP_BASE_URL is still the local dev default.
         if domain and base in {"", "http://localhost:8000"}:
             return f"https://{domain}"
         return base or "http://localhost:8000"
@@ -218,7 +264,15 @@ _GW_KEY_RE = re.compile(r"\bgw_[A-Za-z0-9_-]{16,}\b")
 
 
 def redact_text(text: str, settings: Settings | None = None) -> str:
-    """Replace configured raw secrets, Bearer tokens, and gw_ keys with [REDACTED]."""
+    """Replace configured raw secrets, Bearer tokens, and `gw_` keys with `[REDACTED]`.
+
+    Args:
+        text: Arbitrary log, error, or traceback string.
+        settings: Optional `Settings` instance supplying configured raw secrets.
+
+    Returns:
+        Sanitized string with sensitive tokens replaced by `[REDACTED]`.
+    """
     if not text:
         return text
     redacted = text
