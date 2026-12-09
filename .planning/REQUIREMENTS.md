@@ -15,11 +15,11 @@ Requirements for initial release. Each maps to roadmap phases.
 
 ### LLM Routing & Fallback (LangChain / LangGraph)
 
-- [ ] **ROUT-01**: LangChain chat models are configured exclusively for Groq, Google Gemini, and NVIDIA Nemotron (no manual provider HTTP clients)
-- [ ] **ROUT-02**: LangGraph state machine orchestrates round-robin load balancing across providers and keys by default when no provider is specified
-- [ ] **ROUT-03**: Client can optionally specify a target provider (`groq`, `gemini`, `nvidia`) and/or model per request to override default provider rotation
-- [ ] **ROUT-04**: When an upstream key returns a 429 / quota / rate-limit error, the graph marks that key in temporary cooldown and automatically retries with the next available key/provider
-- [ ] **ROUT-05**: Non-streaming completion endpoint (`POST /v1/chat/completions`) accepts `messages`, `max_tokens`, `temperature`, and optional `provider`/`model`, returning a complete JSON response
+- [x] **ROUT-01**: LangChain chat models are configured exclusively for Groq, Google Gemini, and NVIDIA Nemotron (no manual provider HTTP clients)
+- [x] **ROUT-02**: LangGraph state machine orchestrates round-robin load balancing across providers and keys by default when no provider is specified
+- [x] **ROUT-03**: Client can optionally specify a target provider (`groq`, `gemini`, `nvidia`) and/or model per request to override default provider rotation
+- [x] **ROUT-04**: When an upstream key returns a 429 / quota / rate-limit error, the graph marks that key in temporary cooldown and automatically retries with the next available key/provider
+- [x] **ROUT-05**: Non-streaming completion endpoint (`POST /v1/chat/completions`) accepts `messages`, `max_tokens`, `temperature`, and optional `provider`/`model`, returning a complete JSON response
 
 ### Authentication, Invites & API Keys
 
@@ -61,11 +61,11 @@ Deferred to future release. Tracked but not in current roadmap.
 | CORE-01 | Phase 1 | Complete |
 | CORE-02 | Phase 1 | Complete |
 | CORE-03 | Phase 1 | Complete |
-| ROUT-01 | Phase 2 | Pending |
-| ROUT-02 | Phase 2 | Pending |
-| ROUT-03 | Phase 2 | Pending |
-| ROUT-04 | Phase 2 | Pending |
-| ROUT-05 | Phase 2 | Pending |
+| ROUT-01 | Phase 2 | Complete |
+| ROUT-02 | Phase 2 | Complete |
+| ROUT-03 | Phase 2 | Complete |
+| ROUT-04 | Phase 2 | Complete |
+| ROUT-05 | Phase 2 | Complete |
 | AUTH-01 | Phase 3 | Pending |
 | AUTH-02 | Phase 3 | Pending |
 | AUTH-03 | Phase 3 | Pending |
