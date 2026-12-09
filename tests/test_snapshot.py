@@ -1,0 +1,259 @@
+"""Tests for the AAL2-protected /snapshot usage & system console."""
+
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+import json
+import logging
+from typing import Any
+from unittest.mock import AsyncMock, MagicMock
+
+from fastapi.testclient import TestClient
+import jwt
+from langchain_core.messages import AIMessage
+import pytest
+
+from gateway.auth import hash_token
+from gateway.config import Settings
+from gateway.main import create_app
+from gateway.store import InMemoryGatewayStore
+
+JWT_SECRET = "test-super-secret-jwt-key-32-bytes!"
+TEST_API_KEY = "gw_snapshot_test_key_12345"
+
+
+def _make_settings(**overrides: object) -> Settings:
+    defaults: dict[str, object] = {
+        "groq_api_keys": "gsk_super_secret_groq_snapshot",
+        "gemini_api_keys": "AIza_super_secret_gemini_snapshot",
+        "nvidia_api_keys": "nvapi_super_secret_nvidia_snapshot",
+        "supabase_url": "https://example.supabase.co",
+        "supabase_service_role_key": "srk_super_secret_supabase_snapshot",
+        "supabase_jwt_secret": JWT_SECRET,
+        "resend_api_key": "re_super_secret_resend_snapshot",
+        "resend_from_email": "gateway@example.com",
+        "admin_secret": "admin_super_secret_snapshot",
+    }
+    defaults.update(overrides)
+    return Settings(_env_file=None, **defaults)  # type: ignore[arg-type]
+
+
+def _make_jwt(
+    *,
+    user_id: str = "snap-user-1",
+    email: str = "owner@example.com",
+    aal: str = "aal2",
+) -> str:
+    now = datetime.now(timezone.utc)
+    payload = {
+        "sub": user_id,
+        "email": email,
+        "aud": "authenticated",
+        "aal": aal,
+        "iat": int(now.timestamp()),
+        "exp": int((now + timedelta(hours=1)).timestamp()),
+    }
+    return jwt.encode(payload, JWT_SECRET, algorithm="HS256")
+
+
+def test_snapshot_endpoints_require_login_and_totp_aal2() -> None:
+    app = create_app(settings=_make_settings(), store=InMemoryGatewayStore())
+    client = TestClient(app)
+
+    assert client.get("/snapshot/data").status_code == 401
+
+    aal1 = _make_jwt(aal="aal1")
+    r_aal1 = client.get("/snapshot/data", headers={"Authorization": f"Bearer {aal1}"})
+    assert r_aal1.status_code == 403
+
+    aal2 = _make_jwt(email="friend@example.com", aal="aal2")
+    r_ok = client.get("/snapshot/data", headers={"Authorization": f"Bearer {aal2}"})
+    assert r_ok.status_code == 200
+    data = r_ok.json()
+    assert data["user"]["email"] == "friend@example.com"
+    assert data["user"]["aal"] == "aal2"
+    assert "generated_at" in data
+
+
+def test_snapshot_usage_aggregation_and_history_from_completions() -> None:
+    store = InMemoryGatewayStore()
+    key_record = store.create_api_key(
+        user_id="snap-user-1",
+        name="Snapshot Key",
+        key_prefix=TEST_API_KEY[:10],
+        key_hash=hash_token(TEST_API_KEY),
+    )
+
+    def fake_model_factory(
+        *,
+        provider: str,
+        model: str,
+        api_key: str,
+        temperature: float | None = None,
+        max_tokens: int | None = None,
+    ) -> Any:
+        del api_key, temperature, max_tokens
+        mock_model = MagicMock()
+        if provider == "groq":
+            msg = AIMessage(
+                content="groq-ok",
+                usage_metadata={"input_tokens": 12, "output_tokens": 8, "total_tokens": 20},
+            )
+        else:
+            msg = AIMessage(
+                content=f"{model}-ok",
+                usage_metadata={"input_tokens": 30, "output_tokens": 15, "total_tokens": 45},
+            )
+        mock_model.ainvoke = AsyncMock(return_value=msg)
+        return mock_model
+
+    app = create_app(
+        settings=_make_settings(),
+        model_factory=fake_model_factory,
+        store=store,
+    )
+    client = TestClient(app)
+
+    r1 = client.post(
+        "/v1/chat/completions",
+        headers={"Authorization": f"Bearer {TEST_API_KEY}"},
+        json={
+            "model": "groq/llama-3.3-70b-versatile",
+            "messages": [{"role": "user", "content": "hi"}],
+        },
+    )
+    assert r1.status_code == 200
+
+    r2 = client.post(
+        "/v1/chat/completions",
+        headers={"Authorization": f"Bearer {TEST_API_KEY}"},
+        json={
+            "model": "gemini/gemini-2.5-flash",
+            "messages": [{"role": "user", "content": "hello"}],
+        },
+    )
+    assert r2.status_code == 200
+
+    # Simulate a >= 400 error usage entry
+    store.log_usage(
+        user_id="snap-user-1",
+        api_key_id=key_record["id"],
+        provider="nvidia",
+        model="nvidia/llama-3.1-nemotron-70b-instruct",
+        prompt_tokens=5,
+        completion_tokens=0,
+        total_tokens=5,
+        status_code=503,
+    )
+
+    aal2 = _make_jwt(aal="aal2")
+    snap = client.get("/snapshot/data", headers={"Authorization": f"Bearer {aal2}"})
+    assert snap.status_code == 200
+    payload = snap.json()
+
+    totals = payload["usage"]["totals"]
+    assert totals == {
+        "requests": 3,
+        "prompt_tokens": 47,
+        "completion_tokens": 23,
+        "total_tokens": 70,
+        "errors": 1,
+    }
+
+    by_model = payload["usage"]["by_model"]
+    assert len(by_model) == 3
+    # Sorted by total_tokens desc: gemini (45), groq (20), nvidia (5)
+    assert by_model[0]["provider"] == "gemini"
+    assert by_model[0]["total_tokens"] == 45
+    assert by_model[1]["provider"] == "groq"
+    assert by_model[1]["total_tokens"] == 20
+    assert by_model[2]["provider"] == "nvidia"
+    assert by_model[2]["errors"] == 1
+
+    history = payload["usage"]["history"]
+    assert len(history) == 3
+    # Newest-first ordering
+    assert history[0]["provider"] == "nvidia"
+    assert history[0]["status_code"] == 503
+    assert history[1]["provider"] == "gemini"
+    assert history[2]["provider"] == "groq"
+
+
+def test_snapshot_cache_and_connections_with_zero_secret_leakage(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    mcp_payload = {
+        "context7": {
+            "type": "stdio",
+            "command": "npx",
+            "env": {"CONTEXT7_API_KEY": "ctx7_super_secret_env_token"},
+        }
+    }
+    monkeypatch.setenv("MCP_SERVERS", json.dumps(mcp_payload))
+
+    settings = _make_settings()
+    app = create_app(settings=settings, store=InMemoryGatewayStore())
+    client = TestClient(app)
+
+    # Trigger a cached error in the debug store
+    app.state.debug_store.record_error(
+        error_type="UpstreamError",
+        message="Upstream failure with key gsk_super_secret_groq_snapshot",
+        path="/v1/chat/completions",
+        method="POST",
+        status_code=502,
+        provider="groq",
+    )
+
+    aal2 = _make_jwt(aal="aal2")
+    resp = client.get("/snapshot/data", headers={"Authorization": f"Bearer {aal2}"})
+    assert resp.status_code == 200
+    data = resp.json()
+
+    assert "summary" in data["cache"]
+    assert data["cache"]["summary"]["error_count"] >= 1
+    assert set(data["cache"]["key_pool"].keys()) == {"groq", "gemini", "nvidia"}
+    assert len(data["cache"]["recent_errors"]) >= 1
+
+    conn_names = {item["name"]: item for item in data["connections"]}
+    assert "Groq (ChatGroq)" in conn_names
+    assert "Google Gemini (ChatGoogleGenerativeAI)" in conn_names
+    assert "NVIDIA Nemotron (ChatNVIDIA)" in conn_names
+    assert "LangGraph StateGraph Router" in conn_names
+    assert "Supabase Auth & Postgres" in conn_names
+    assert "Resend Email" in conn_names
+    assert "MCP: context7" in conn_names
+    assert conn_names["MCP: context7"]["status"] == "configured"
+
+    raw_text = resp.text
+    for secret in (
+        "gsk_super_secret_groq_snapshot",
+        "AIza_super_secret_gemini_snapshot",
+        "nvapi_super_secret_nvidia_snapshot",
+        "srk_super_secret_supabase_snapshot",
+        JWT_SECRET,
+        "re_super_secret_resend_snapshot",
+        "admin_super_secret_snapshot",
+        "ctx7_super_secret_env_token",
+    ):
+        assert secret not in raw_text
+
+
+def test_snapshot_html_page_and_navigation_links() -> None:
+    app = create_app(settings=_make_settings(), store=InMemoryGatewayStore())
+    client = TestClient(app)
+
+    snap = client.get("/snapshot")
+    assert snap.status_code == 200
+    assert "Usage &amp; System Snapshot" in snap.text
+    assert "GatewayUI.requireAuth()" in snap.text
+    assert "/snapshot/data" in snap.text
+    assert "inner" + "HTML" not in snap.text
+
+    dash = client.get("/dashboard")
+    assert dash.status_code == 200
+    assert 'href="/snapshot"' in dash.text
+
+    dbg = client.get("/debug")
+    assert dbg.status_code == 200
+    assert 'href="/snapshot"' in dbg.text
