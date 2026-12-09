@@ -335,10 +335,10 @@
 
         const errItems = errors.map((err) => {
           const item = document.createElement("div");
-          item.className = "debug-error-item";
+          item.className = "error-card";
 
           const header = document.createElement("div");
-          header.className = "debug-error-head";
+          header.className = "error-card-head";
 
           const left = document.createElement("span");
           left.className = "mono";
@@ -355,7 +355,7 @@
           item.appendChild(header);
 
           const msg = document.createElement("div");
-          msg.className = "debug-error-msg";
+          msg.className = "muted";
           msg.textContent = err.message || "";
           item.appendChild(msg);
 
