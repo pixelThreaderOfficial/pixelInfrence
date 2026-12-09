@@ -9,9 +9,9 @@ Requirements for initial release. Each maps to roadmap phases.
 
 ### Core Project & Configuration
 
-- [ ] **CORE-01**: Project is initialized as a `uv`-managed Python project with FastAPI, LangChain, LangGraph, Supabase, and Resend dependencies
-- [ ] **CORE-02**: Environment configuration loads multiple API keys per provider (`GROQ_API_KEYS`, `GEMINI_API_KEYS`, `NVIDIA_API_KEYS`), Supabase credentials, Resend API key, and admin secret from `.env`
-- [ ] **CORE-03**: Service exposes a `/health` endpoint reporting service status and active/cooldown key counts per provider
+- [x] **CORE-01**: Project is initialized as a `uv`-managed Python project with FastAPI, LangChain, LangGraph, Supabase, and Resend dependencies
+- [x] **CORE-02**: Environment configuration loads multiple API keys per provider (`GROQ_API_KEYS`, `GEMINI_API_KEYS`, `NVIDIA_API_KEYS`), Supabase credentials, Resend API key, and admin secret from `.env`
+- [x] **CORE-03**: Service exposes a `/health` endpoint reporting service status and active/cooldown key counts per provider
 
 ### LLM Routing & Fallback (LangChain / LangGraph)
 
@@ -58,9 +58,9 @@ Deferred to future release. Tracked but not in current roadmap.
 
 | Requirement | Phase | Status |
 |-------------|-------|--------|
-| CORE-01 | Phase 1 | Pending |
-| CORE-02 | Phase 1 | Pending |
-| CORE-03 | Phase 1 | Pending |
+| CORE-01 | Phase 1 | Complete |
+| CORE-02 | Phase 1 | Complete |
+| CORE-03 | Phase 1 | Complete |
 | ROUT-01 | Phase 2 | Pending |
 | ROUT-02 | Phase 2 | Pending |
 | ROUT-03 | Phase 2 | Pending |
