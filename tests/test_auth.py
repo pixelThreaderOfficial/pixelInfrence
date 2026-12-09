@@ -1,0 +1,441 @@
+"""Unit and integration tests for AUTH-01 (Admin Invite & Resend) and AUTH-02 (JWT + 2FA TOTP)."""
+
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+from typing import Any
+from urllib.parse import parse_qs, urlparse
+
+from fastapi.testclient import TestClient
+import jwt
+import pytest
+
+from gateway.auth import hash_token
+from gateway.config import Settings
+from gateway.main import create_app
+from gateway.store import InMemoryGatewayStore
+
+TEST_JWT_SECRET = "super-secret-jwt-key-for-testing-32bytes!"
+TEST_ADMIN_SECRET = "admin-secret-value-123"
+
+
+class FakeEmailSender:
+    """In-memory EmailSender recording sent invites."""
+
+    def __init__(self) -> None:
+        self.sent: list[dict[str, str]] = []
+
+    def send_invite(
+        self, *, to_email: str, signup_url: str, expires_at: str
+    ) -> None:
+        self.sent.append(
+            {
+                "to_email": to_email,
+                "signup_url": signup_url,
+                "expires_at": expires_at,
+            }
+        )
+
+
+def _make_jwt(
+    *,
+    user_id: str = "user-123",
+    email: str = "friend@example.com",
+    aal: str = "aal1",
+    secret: str = TEST_JWT_SECRET,
+    exp_delta: timedelta = timedelta(minutes=30),
+    audience: str = "authenticated",
+) -> str:
+    now = datetime.now(timezone.utc)
+    payload = {
+        "sub": user_id,
+        "email": email,
+        "aal": aal,
+        "aud": audience,
+        "iat": int(now.timestamp()),
+        "exp": int((now + exp_delta).timestamp()),
+    }
+    return jwt.encode(payload, secret, algorithm="HS256")
+
+
+class FakeAuthService:
+    """Deterministic AuthService issuing real HS256 JWTs for AAL1 and AAL2."""
+
+    def __init__(self, jwt_secret: str = TEST_JWT_SECRET) -> None:
+        self._jwt_secret = jwt_secret
+        self.signups: list[dict[str, str]] = []
+
+    def sign_up(self, *, email: str, password: str) -> dict[str, Any]:
+        self.signups.append({"email": email, "password": password})
+        return {"user_id": "user-123", "email": email}
+
+    def sign_in_with_password(self, *, email: str, password: str) -> dict[str, Any]:
+        aal1_token = _make_jwt(
+            user_id="user-123",
+            email=email,
+            aal="aal1",
+            secret=self._jwt_secret,
+        )
+        return {
+            "access_token": aal1_token,
+            "refresh_token": "refresh-aal1",
+            "aal": "aal1",
+            "mfa_enrolled": False,
+            "factors": [],
+        }
+
+    def mfa_enroll(
+        self,
+        *,
+        access_token: str,
+        refresh_token: str | None,
+        friendly_name: str,
+    ) -> dict[str, Any]:
+        return {
+            "factor_id": "factor-totp-1",
+            "qr_code": "<svg>qr</svg>",
+            "secret": "JBSWY3DPEHPK3PXP",
+            "uri": "otpauth://totp/Gateway:friend@example.com?secret=JBSWY3DPEHPK3PXP",
+        }
+
+    def mfa_challenge(
+        self,
+        *,
+        access_token: str,
+        refresh_token: str | None,
+        factor_id: str,
+    ) -> dict[str, Any]:
+        return {
+            "challenge_id": f"challenge-{factor_id}",
+            "expires_at": 1893456000,
+        }
+
+    def mfa_verify(
+        self,
+        *,
+        access_token: str,
+        refresh_token: str | None,
+        factor_id: str,
+        challenge_id: str,
+        code: str,
+    ) -> dict[str, Any]:
+        decoded = jwt.decode(
+            access_token,
+            self._jwt_secret,
+            algorithms=["HS256"],
+            audience="authenticated",
+        )
+        aal2_token = _make_jwt(
+            user_id=decoded["sub"],
+            email=decoded.get("email", "friend@example.com"),
+            aal="aal2",
+            secret=self._jwt_secret,
+        )
+        return {
+            "access_token": aal2_token,
+            "refresh_token": "refresh-aal2",
+            "aal": "aal2",
+        }
+
+
+def _make_settings(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    admin_secret: str = TEST_ADMIN_SECRET,
+    app_base_url: str = "https://gw.example.com",
+) -> Settings:
+    monkeypatch.setenv("ADMIN_SECRET", admin_secret)
+    monkeypatch.setenv("SUPABASE_JWT_SECRET", TEST_JWT_SECRET)
+    monkeypatch.setenv("APP_BASE_URL", app_base_url)
+    return Settings(_env_file=None)
+
+
+def test_admin_invite_rejects_missing_wrong_or_unconfigured_secret(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    store = InMemoryGatewayStore()
+    email_sender = FakeEmailSender()
+    settings = _make_settings(monkeypatch)
+    app = create_app(
+        settings=settings,
+        store=store,
+        auth_service=FakeAuthService(),
+        email_sender=email_sender,
+    )
+    client = TestClient(app)
+
+    res_missing = client.post("/admin/invite", json={"email": "friend@example.com"})
+    assert res_missing.status_code == 401
+
+    res_wrong = client.post(
+        "/admin/invite",
+        headers={"X-Admin-Secret": "wrong-secret"},
+        json={"email": "friend@example.com"},
+    )
+    assert res_wrong.status_code == 403
+
+    # Unconfigured ADMIN_SECRET must also reject
+    unconfigured_settings = _make_settings(monkeypatch, admin_secret="")
+    unconfigured_app = create_app(
+        settings=unconfigured_settings,
+        store=store,
+        auth_service=FakeAuthService(),
+        email_sender=email_sender,
+    )
+    unconfigured_client = TestClient(unconfigured_app)
+    res_unconfigured = unconfigured_client.post(
+        "/admin/invite",
+        headers={"X-Admin-Secret": "anything"},
+        json={"email": "friend@example.com"},
+    )
+    assert res_unconfigured.status_code in (401, 403)
+    assert len(store.invites) == 0
+    assert len(email_sender.sent) == 0
+
+
+def test_admin_invite_hashes_token_and_sends_signup_link(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    store = InMemoryGatewayStore()
+    email_sender = FakeEmailSender()
+    settings = _make_settings(monkeypatch, app_base_url="https://gw.example.com/")
+    app = create_app(
+        settings=settings,
+        store=store,
+        auth_service=FakeAuthService(),
+        email_sender=email_sender,
+    )
+    client = TestClient(app)
+
+    res = client.post(
+        "/admin/invite",
+        headers={"X-Admin-Secret": TEST_ADMIN_SECRET},
+        json={"email": "  Friend@Example.com "},
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert body["status"] == "sent"
+    assert body["email"] == "friend@example.com"
+    assert body["expires_at"]
+
+    assert len(email_sender.sent) == 1
+    sent = email_sender.sent[0]
+    assert sent["to_email"] == "friend@example.com"
+    assert sent["signup_url"].startswith("https://gw.example.com/signup?token=")
+
+    parsed = urlparse(sent["signup_url"])
+    raw_token = parse_qs(parsed.query)["token"][0]
+    assert len(raw_token) >= 20
+
+    assert len(store.invites) == 1
+    stored_invite = next(iter(store.invites.values()))
+    assert stored_invite["token_hash"] == hash_token(raw_token)
+    assert raw_token not in str(stored_invite)
+
+
+def test_signup_validates_and_atomically_consumes_single_use_invite(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    store = InMemoryGatewayStore()
+    email_sender = FakeEmailSender()
+    auth_service = FakeAuthService()
+    settings = _make_settings(monkeypatch)
+    app = create_app(
+        settings=settings,
+        store=store,
+        auth_service=auth_service,
+        email_sender=email_sender,
+    )
+    client = TestClient(app)
+
+    # Unknown token -> 400
+    res_unknown = client.post(
+        "/auth/signup",
+        json={
+            "token": "does-not-exist",
+            "email": "friend@example.com",
+            "password": "password123",
+        },
+    )
+    assert res_unknown.status_code == 400
+
+    # Expired token -> 400
+    expired_raw = "expired-token-123"
+    store.create_invite(
+        email="expired@example.com",
+        token_hash=hash_token(expired_raw),
+        expires_at=(datetime.now(timezone.utc) - timedelta(minutes=5)).isoformat(),
+    )
+    res_expired = client.post(
+        "/auth/signup",
+        json={
+            "token": expired_raw,
+            "email": "expired@example.com",
+            "password": "password123",
+        },
+    )
+    assert res_expired.status_code == 400
+
+    # Create valid invite via /admin/invite
+    invite_res = client.post(
+        "/admin/invite",
+        headers={"X-Admin-Secret": TEST_ADMIN_SECRET},
+        json={"email": "friend@example.com"},
+    )
+    assert invite_res.status_code == 200
+    raw_token = parse_qs(urlparse(email_sender.sent[0]["signup_url"]).query)["token"][0]
+
+    # Email mismatch -> 403
+    res_mismatch = client.post(
+        "/auth/signup",
+        json={
+            "token": raw_token,
+            "email": "intruder@example.com",
+            "password": "password123",
+        },
+    )
+    assert res_mismatch.status_code == 403
+
+    # Valid signup -> 200 and consumes invite
+    res_ok = client.post(
+        "/auth/signup",
+        json={
+            "token": raw_token,
+            "email": "FRIEND@example.com",
+            "password": "password123",
+        },
+    )
+    assert res_ok.status_code == 200
+    assert res_ok.json() == {
+        "user_id": "user-123",
+        "email": "friend@example.com",
+        "mfa_required": True,
+    }
+    assert len(auth_service.signups) == 1
+
+    # Second use of the same invite -> 400
+    res_reuse = client.post(
+        "/auth/signup",
+        json={
+            "token": raw_token,
+            "email": "friend@example.com",
+            "password": "password123",
+        },
+    )
+    assert res_reuse.status_code == 400
+
+
+def test_login_and_mfa_totp_flow_upgrades_aal1_to_aal2(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    store = InMemoryGatewayStore()
+    auth_service = FakeAuthService()
+    settings = _make_settings(monkeypatch)
+    app = create_app(
+        settings=settings,
+        store=store,
+        auth_service=auth_service,
+        email_sender=FakeEmailSender(),
+    )
+    client = TestClient(app)
+
+    login_res = client.post(
+        "/auth/login",
+        json={"email": "friend@example.com", "password": "password123"},
+    )
+    assert login_res.status_code == 200
+    login_body = login_res.json()
+    assert login_body["aal"] == "aal1"
+    assert login_body["mfa_enrolled"] is False
+    aal1_token = login_body["access_token"]
+    refresh_token = login_body["refresh_token"]
+
+    enroll_res = client.post(
+        "/auth/mfa/enroll",
+        headers={
+            "Authorization": f"Bearer {aal1_token}",
+            "X-Refresh-Token": refresh_token,
+        },
+        json={"friendly_name": "My Authenticator"},
+    )
+    assert enroll_res.status_code == 200
+    factor_id = enroll_res.json()["factor_id"]
+    assert factor_id == "factor-totp-1"
+    assert enroll_res.json()["secret"]
+
+    challenge_res = client.post(
+        "/auth/mfa/challenge",
+        headers={
+            "Authorization": f"Bearer {aal1_token}",
+            "X-Refresh-Token": refresh_token,
+        },
+        json={"factor_id": factor_id},
+    )
+    assert challenge_res.status_code == 200
+    challenge_id = challenge_res.json()["challenge_id"]
+
+    verify_res = client.post(
+        "/auth/mfa/verify",
+        headers={
+            "Authorization": f"Bearer {aal1_token}",
+            "X-Refresh-Token": refresh_token,
+        },
+        json={
+            "factor_id": factor_id,
+            "challenge_id": challenge_id,
+            "code": "123456",
+        },
+    )
+    assert verify_res.status_code == 200
+    verify_body = verify_res.json()
+    assert verify_body["aal"] == "aal2"
+    decoded_aal2 = jwt.decode(
+        verify_body["access_token"],
+        TEST_JWT_SECRET,
+        algorithms=["HS256"],
+        audience="authenticated",
+    )
+    assert decoded_aal2["aal"] == "aal2"
+
+
+def test_protected_keys_endpoint_enforces_valid_aal2_jwt(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    store = InMemoryGatewayStore()
+    settings = _make_settings(monkeypatch)
+    app = create_app(
+        settings=settings,
+        store=store,
+        auth_service=FakeAuthService(),
+        email_sender=FakeEmailSender(),
+    )
+    client = TestClient(app)
+
+    # Missing JWT -> 401
+    assert client.get("/keys").status_code == 401
+
+    # Invalid signature -> 401
+    bad_sig = _make_jwt(aal="aal2", secret="wrong-secret-key-for-testing-32bytes!")
+    assert (
+        client.get("/keys", headers={"Authorization": f"Bearer {bad_sig}"}).status_code
+        == 401
+    )
+
+    # Expired JWT -> 401
+    expired = _make_jwt(aal="aal2", exp_delta=timedelta(minutes=-5))
+    assert (
+        client.get("/keys", headers={"Authorization": f"Bearer {expired}"}).status_code
+        == 401
+    )
+
+    # Valid AAL1 JWT -> 403
+    aal1 = _make_jwt(aal="aal1")
+    res_aal1 = client.get("/keys", headers={"Authorization": f"Bearer {aal1}"})
+    assert res_aal1.status_code == 403
+    assert "AAL2" in res_aal1.json()["detail"]
+
+    # Valid AAL2 JWT -> 200
+    aal2 = _make_jwt(aal="aal2")
+    res_aal2 = client.get("/keys", headers={"Authorization": f"Bearer {aal2}"})
+    assert res_aal2.status_code == 200
+    assert res_aal2.json() == {"keys": []}
