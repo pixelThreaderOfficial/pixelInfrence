@@ -5,10 +5,12 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 import logging
 from pathlib import Path
+import time
 from typing import Any, Callable, Literal
+import uuid
 
-from fastapi import Depends, FastAPI, Header, HTTPException, status
-from fastapi.responses import FileResponse, RedirectResponse
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, status
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from langchain_core.language_models.chat_models import BaseChatModel
 from pydantic import BaseModel
@@ -28,6 +30,7 @@ from gateway.auth import (
     verify_admin_secret,
 )
 from gateway.config import Settings, get_settings, redact_text
+from gateway.debug import DebugLogHandler, DebugLogStore, reset_request_id, set_request_id
 from gateway.providers import build_chat_model
 from gateway.router import (
     AllKeysExhaustedError,
@@ -125,6 +128,110 @@ def create_app(
     application.state.key_pool = key_pool
     application.state.router = router
 
+    debug_store = DebugLogStore(
+        settings=resolved_settings,
+        max_logs=resolved_settings.debug_log_buffer_size,
+    )
+    application.state.debug_store = debug_store
+
+    gateway_logger = logging.getLogger("gateway")
+    numeric_level = getattr(
+        logging,
+        resolved_settings.log_level.upper(),
+        logging.INFO,
+    )
+    gateway_logger.setLevel(numeric_level)
+    gateway_logger.handlers = [
+        h for h in gateway_logger.handlers if not isinstance(h, DebugLogHandler)
+    ]
+    debug_handler = DebugLogHandler(debug_store)
+    debug_handler.setLevel(numeric_level)
+    gateway_logger.addHandler(debug_handler)
+
+    @application.middleware("http")
+    async def request_correlation_middleware(request: Request, call_next: Any) -> Any:
+        rid = request.headers.get("X-Request-ID") or f"req_{uuid.uuid4().hex[:12]}"
+        token = set_request_id(rid)
+        started = time.perf_counter()
+        try:
+            response = await call_next(request)
+            duration_ms = (time.perf_counter() - started) * 1000.0
+            response.headers["X-Request-ID"] = rid
+            if response.status_code >= 500:
+                logger.error(
+                    "%s %s -> %d (%.1fms)",
+                    request.method,
+                    request.url.path,
+                    response.status_code,
+                    duration_ms,
+                )
+            elif response.status_code >= 400:
+                logger.warning(
+                    "%s %s -> %d (%.1fms)",
+                    request.method,
+                    request.url.path,
+                    response.status_code,
+                    duration_ms,
+                )
+            else:
+                logger.info(
+                    "%s %s -> %d (%.1fms)",
+                    request.method,
+                    request.url.path,
+                    response.status_code,
+                    duration_ms,
+                )
+            return response
+        except Exception as exc:
+            duration_ms = (time.perf_counter() - started) * 1000.0
+            event = debug_store.record_error(
+                method=request.method,
+                path=request.url.path,
+                status_code=500,
+                error_type=type(exc).__name__,
+                message=str(exc) or "Unhandled exception",
+                exc=exc,
+                request_id=rid,
+            )
+            logger.exception(
+                "%s %s -> 500 (%.1fms) [error_id=%s]",
+                request.method,
+                request.url.path,
+                duration_ms,
+                event.id,
+            )
+            return JSONResponse(
+                status_code=500,
+                content={
+                    "detail": "Internal server error",
+                    "error_id": event.id,
+                    "request_id": rid,
+                },
+                headers={"X-Request-ID": rid, "X-Error-ID": event.id},
+            )
+        finally:
+            reset_request_id(token)
+
+    @application.exception_handler(HTTPException)
+    async def cached_http_exception_handler(
+        request: Request, exc: HTTPException
+    ) -> JSONResponse:
+        if exc.status_code >= 500 or exc.status_code in {429, 502, 503}:
+            debug_store.record_error(
+                method=request.method,
+                path=request.url.path,
+                status_code=exc.status_code,
+                error_type="HTTPException",
+                message=str(exc.detail),
+                exc=exc,
+            )
+        headers = dict(exc.headers) if exc.headers else {}
+        return JSONResponse(
+            status_code=exc.status_code,
+            content={"detail": exc.detail},
+            headers=headers,
+        )
+
     logger.info("Gateway initialized: %s", resolved_settings.safe_summary())
 
     @application.get("/", include_in_schema=False)
@@ -145,6 +252,49 @@ def create_app(
     @application.get("/dashboard", include_in_schema=False)
     def dashboard_page() -> FileResponse:
         return FileResponse(STATIC_DIR / "dashboard.html")
+
+    @application.get("/debug", include_in_schema=False)
+    def debug_page() -> FileResponse:
+        return FileResponse(STATIC_DIR / "debug.html")
+
+    @application.get("/debug/overview")
+    def debug_overview(
+        user: AuthenticatedUser = Depends(get_current_user),
+    ) -> dict[str, Any]:
+        return {
+            "user": {"user_id": user.user_id, "email": user.email, "aal": user.aal},
+            "log_level": resolved_settings.log_level,
+            "summary": debug_store.summary(),
+            "providers": key_pool.snapshot_slots(),
+        }
+
+    @application.get("/debug/logs")
+    def debug_logs(
+        level: str | None = Query(default=None),
+        search: str | None = Query(default=None),
+        limit: int = Query(default=100, ge=1, le=500),
+        user: AuthenticatedUser = Depends(get_current_user),
+    ) -> dict[str, Any]:
+        del user
+        return {
+            "logs": debug_store.get_logs(level=level, search=search, limit=limit),
+        }
+
+    @application.get("/debug/errors")
+    def debug_errors(
+        limit: int = Query(default=50, ge=1, le=200),
+        user: AuthenticatedUser = Depends(get_current_user),
+    ) -> dict[str, Any]:
+        del user
+        return {"errors": debug_store.get_errors(limit=limit)}
+
+    @application.post("/debug/clear")
+    def debug_clear(
+        user: AuthenticatedUser = Depends(get_current_user),
+    ) -> dict[str, str]:
+        logger.info("Debug buffer cleared by %s", user.email or user.user_id)
+        debug_store.clear()
+        return {"status": "cleared"}
 
     @application.get("/health", response_model=HealthResponse)
     def health() -> HealthResponse:
@@ -386,20 +536,52 @@ def create_app(
         try:
             response = await router.complete(request)
         except AllKeysExhaustedError as exc:
+            debug_store.record_error(
+                method="POST",
+                path="/v1/chat/completions",
+                status_code=503,
+                error_type=type(exc).__name__,
+                message=str(exc),
+                exc=exc,
+                provider=request.provider or "",
+                model=request.model or "",
+            )
             raise HTTPException(
                 status_code=503,
                 detail=str(exc),
                 headers={"Retry-After": str(resolved_settings.key_cooldown_seconds)},
             ) from exc
         except UpstreamProviderError as exc:
+            redacted = redact_text(str(exc), resolved_settings)
+            debug_store.record_error(
+                method="POST",
+                path="/v1/chat/completions",
+                status_code=502,
+                error_type=type(exc).__name__,
+                message=redacted,
+                exc=exc,
+                provider=request.provider or "",
+                model=request.model or "",
+            )
             raise HTTPException(
                 status_code=502,
-                detail=redact_text(str(exc), resolved_settings),
+                detail=redacted,
             ) from exc
         except Exception as exc:
+            redacted = redact_text(str(exc), resolved_settings)
+            debug_store.record_error(
+                method="POST",
+                path="/v1/chat/completions",
+                status_code=502,
+                error_type=type(exc).__name__,
+                message=redacted,
+                exc=exc,
+                provider=request.provider or "",
+                model=request.model or "",
+            )
             raise HTTPException(
                 status_code=502,
-                detail=redact_text(str(exc), resolved_settings),
+                detail=redacted,
             ) from exc
 
         try:

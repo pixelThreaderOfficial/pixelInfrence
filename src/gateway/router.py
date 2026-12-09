@@ -195,6 +195,25 @@ class KeyPoolManager:
             self._expire_elapsed_locked(now)
             return self._counts_locked(now)
 
+    def snapshot_slots(self) -> dict[str, list[dict[str, Any]]]:
+        """Return safe per-provider slot diagnostics (never exposing raw secrets)."""
+        with self._lock:
+            now = self._clock()
+            self._expire_elapsed_locked(now)
+            snapshot: dict[str, list[dict[str, Any]]] = {}
+            for provider in SUPPORTED_PROVIDERS:
+                snapshot[provider] = [
+                    {
+                        "index": slot.index,
+                        "status": "cooldown" if slot.cooldown_until > now else "active",
+                        "cooldown_remaining_seconds": round(
+                            max(0.0, slot.cooldown_until - now), 1
+                        ),
+                    }
+                    for slot in self._slots[provider]
+                ]
+            return snapshot
+
 
 class RouterState(TypedDict):
     """State passed through the LangGraph routing/fallback StateGraph."""

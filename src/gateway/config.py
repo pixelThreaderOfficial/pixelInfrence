@@ -90,6 +90,7 @@ class Settings(BaseSettings):
 
     app_env: str = "development"
     log_level: str = "INFO"
+    debug_log_buffer_size: int = Field(default=500, ge=50, le=5000)
     app_base_url: str = "http://localhost:8000"
     invite_ttl_hours: int = Field(default=48, ge=1)
 

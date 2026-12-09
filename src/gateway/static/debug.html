@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Debug Console — LLM Inference Gateway</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <div class="container">
+    <header class="topbar">
+      <div class="topbar-title">
+        <h1>Developer Debug Console</h1>
+        <p id="debug-meta" class="muted">Authenticated via 2FA TOTP (AAL2) · Live logs &amp; error cache</p>
+      </div>
+      <div class="topbar-actions">
+        <label class="muted" style="display:flex;align-items:center;gap:6px;font-size:0.85rem;">
+          <input id="auto-refresh-toggle" type="checkbox" checked style="width:auto;">
+          Auto-refresh (3s)
+        </label>
+        <button id="refresh-all-btn" type="button" class="btn btn-secondary btn-sm">Refresh</button>
+        <button id="clear-debug-btn" type="button" class="btn btn-danger btn-sm">Clear Buffers</button>
+        <a href="/dashboard" class="btn btn-secondary btn-sm">Dashboard</a>
+        <button id="signout-btn" type="button" class="btn btn-secondary btn-sm">Sign Out</button>
+      </div>
+    </header>
+
+    <div id="debug-alert" class="alert hidden" role="status"></div>
+
+    <section class="card">
+      <div class="section-header">
+        <h2>Key Pool &amp; Runtime Overview</h2>
+        <span id="uptime-pill" class="badge badge-info">Uptime: —</span>
+      </div>
+      <div id="slots-grid" class="health-grid"></div>
+    </section>
+
+    <section class="card">
+      <div class="section-header">
+        <h2>Cached Errors &amp; Exceptions</h2>
+        <span id="error-count-pill" class="badge badge-error">0 errors</span>
+      </div>
+      <div id="errors-list"></div>
+    </section>
+
+    <section class="card">
+      <div class="section-header">
+        <h2>Live Gateway Logs</h2>
+        <span id="log-count-pill" class="badge badge-info">0 logs</span>
+      </div>
+      <div class="debug-toolbar">
+        <select id="log-level-filter" aria-label="Log level filter">
+          <option value="ALL">All Levels</option>
+          <option value="INFO">INFO</option>
+          <option value="WARNING">WARNING</option>
+          <option value="ERROR">ERROR</option>
+        </select>
+        <input id="log-search-input" type="search" placeholder="Filter by message, logger, or request_id...">
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Time (UTC)</th>
+              <th>Level</th>
+              <th>Request ID</th>
+              <th>Logger</th>
+              <th>Message</th>
+            </tr>
+          </thead>
+          <tbody id="logs-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <script src="/static/app.js"></script>
+  <script>
+    (function () {
+      const token = GatewayUI.requireAuth();
+      if (!token) return;
+
+      const alertEl = document.getElementById("debug-alert");
+      const metaEl = document.getElementById("debug-meta");
+      const uptimeEl = document.getElementById("uptime-pill");
+      const slotsGrid = document.getElementById("slots-grid");
+      const errorsList = document.getElementById("errors-list");
+      const errorCountPill = document.getElementById("error-count-pill");
+      const logsTbody = document.getElementById("logs-tbody");
+      const logCountPill = document.getElementById("log-count-pill");
+      const levelFilter = document.getElementById("log-level-filter");
+      const searchInput = document.getElementById("log-search-input");
+      const autoToggle = document.getElementById("auto-refresh-toggle");
+
+      function badgeClassForLevel(level) {
+        if (level === "ERROR" || level === "CRITICAL") return "badge badge-error";
+        if (level === "WARNING") return "badge badge-warn";
+        return "badge badge-info";
+      }
+
+      function renderSlots(providers) {
+        const cards = [];
+        for (const [provider, slots] of Object.entries(providers || {})) {
+          const card = document.createElement("div");
+          card.className = "health-card";
+
+          const title = document.createElement("h3");
+          title.textContent = provider;
+          card.appendChild(title);
+
+          if (!slots.length) {
+            const empty = document.createElement("p");
+            empty.className = "muted";
+            empty.textContent = "No keys configured";
+            card.appendChild(empty);
+          } else {
+            for (const slot of slots) {
+              const row = document.createElement("div");
+              row.className = "health-stat";
+              const label = document.createElement("span");
+              label.textContent = `Key #${slot.index}`;
+              const val = document.createElement("span");
+              val.className = slot.status === "active" ? "badge badge-ok" : "badge badge-warn";
+              val.textContent =
+                slot.status === "active"
+                  ? "active"
+                  : `cooldown (${slot.cooldown_remaining_seconds}s)`;
+              row.append(label, val);
+              card.appendChild(row);
+            }
+          }
+          cards.push(card);
+        }
+        slotsGrid.replaceChildren(...cards);
+      }
+
+      function renderErrors(errors) {
+        errorCountPill.textContent = `${errors.length} cached`;
+        if (!errors.length) {
+          const empty = document.createElement("p");
+          empty.className = "muted";
+          empty.textContent = "No cached errors. Everything is healthy.";
+          errorsList.replaceChildren(empty);
+          return;
+        }
+
+        const nodes = errors.map((err) => {
+          const card = document.createElement("div");
+          card.className = "error-card";
+
+          const head = document.createElement("div");
+          head.className = "error-card-head";
+
+          const left = document.createElement("div");
+          const badge = document.createElement("span");
+          badge.className = "badge badge-error";
+          badge.textContent = `${err.status_code} ${err.error_type}`;
+          const route = document.createElement("span");
+          route.className = "mono";
+          route.style.marginLeft = "8px";
+          route.textContent = `${err.method} ${err.path}`;
+          left.append(badge, route);
+
+          const right = document.createElement("div");
+          const count = document.createElement("span");
+          count.className = "badge badge-warn";
+          count.textContent = `x${err.count}`;
+          const ids = document.createElement("span");
+          ids.className = "mono muted";
+          ids.style.marginLeft = "8px";
+          ids.style.fontSize = "0.78rem";
+          ids.textContent = `${err.id}${err.request_id ? " · " + err.request_id : ""}`;
+          right.append(count, ids);
+
+          head.append(left, right);
+          card.appendChild(head);
+
+          const msg = document.createElement("div");
+          msg.textContent = err.message;
+          card.appendChild(msg);
+
+          if (err.provider || err.model) {
+            const pm = document.createElement("div");
+            pm.className = "muted";
+            pm.style.fontSize = "0.8rem";
+            pm.style.marginTop = "4px";
+            pm.textContent = `Provider: ${err.provider || "auto"} · Model: ${err.model || "default"} · Last seen: ${err.last_seen_at}`;
+            card.appendChild(pm);
+          }
+
+          if (err.traceback) {
+            const details = document.createElement("details");
+            details.style.marginTop = "6px";
+            const summary = document.createElement("summary");
+            summary.className = "muted";
+            summary.style.cursor = "pointer";
+            summary.textContent = "Show redacted traceback";
+            const pre = document.createElement("pre");
+            pre.className = "trace-box";
+            pre.textContent = err.traceback;
+            details.append(summary, pre);
+            card.appendChild(details);
+          }
+
+          return card;
+        });
+        errorsList.replaceChildren(...nodes);
+      }
+
+      function renderLogs(logs) {
+        logCountPill.textContent = `${logs.length} shown`;
+        if (!logs.length) {
+          const tr = document.createElement("tr");
+          const td = document.createElement("td");
+          td.colSpan = 5;
+          td.className = "muted";
+          td.textContent = "No matching logs in buffer.";
+          tr.appendChild(td);
+          logsTbody.replaceChildren(tr);
+          return;
+        }
+
+        const rows = logs.map((entry) => {
+          const tr = document.createElement("tr");
+
+          const tdTime = document.createElement("td");
+          tdTime.className = "mono";
+          tdTime.style.fontSize = "0.78rem";
+          tdTime.textContent = entry.timestamp.replace("T", " ").slice(0, 19);
+
+          const tdLevel = document.createElement("td");
+          const badge = document.createElement("span");
+          badge.className = badgeClassForLevel(entry.level);
+          badge.textContent = entry.level;
+          tdLevel.appendChild(badge);
+
+          const tdReq = document.createElement("td");
+          tdReq.className = "mono";
+          tdReq.style.fontSize = "0.78rem";
+          tdReq.textContent = entry.request_id || "—";
+
+          const tdLogger = document.createElement("td");
+          tdLogger.className = "mono";
+          tdLogger.style.fontSize = "0.78rem";
+          tdLogger.textContent = entry.logger;
+
+          const tdMsg = document.createElement("td");
+          tdMsg.textContent = entry.message;
+
+          tr.append(tdTime, tdLevel, tdReq, tdLogger, tdMsg);
+          return tr;
+        });
+        logsTbody.replaceChildren(...rows);
+      }
+
+      async function refreshAll() {
+        try {
+          const params = new URLSearchParams({ limit: "100" });
+          if (levelFilter.value && levelFilter.value !== "ALL") {
+            params.set("level", levelFilter.value);
+          }
+          if (searchInput.value.trim()) {
+            params.set("search", searchInput.value.trim());
+          }
+
+          const [overview, errorsData, logsData] = await Promise.all([
+            GatewayUI.apiFetch("/debug/overview", { auth: true }),
+            GatewayUI.apiFetch("/debug/errors?limit=50", { auth: true }),
+            GatewayUI.apiFetch(`/debug/logs?${params.toString()}`, { auth: true }),
+          ]);
+
+          metaEl.textContent = `Signed in as ${overview.user.email || overview.user.user_id} (${overview.user.aal.toUpperCase()}) · Log level: ${overview.log_level}`;
+          uptimeEl.textContent = `Uptime: ${overview.summary.uptime_seconds}s`;
+          renderSlots(overview.providers);
+          renderErrors(errorsData.errors || []);
+          renderLogs(logsData.logs || []);
+          GatewayUI.clearAlert(alertEl);
+        } catch (err) {
+          GatewayUI.showAlert(alertEl, err.message || "Failed to load debug data", "error");
+        }
+      }
+
+      document.getElementById("refresh-all-btn").addEventListener("click", refreshAll);
+      document.getElementById("clear-debug-btn").addEventListener("click", async () => {
+        try {
+          await GatewayUI.apiFetch("/debug/clear", { method: "POST", auth: true });
+          await refreshAll();
+        } catch (err) {
+          GatewayUI.showAlert(alertEl, err.message || "Failed to clear buffers", "error");
+        }
+      });
+      document.getElementById("signout-btn").addEventListener("click", () => {
+        GatewayUI.clearToken();
+        window.location.replace("/login");
+      });
+      levelFilter.addEventListener("change", refreshAll);
+      searchInput.addEventListener("input", refreshAll);
+
+      refreshAll();
+      setInterval(() => {
+        if (autoToggle.checked) {
+          refreshAll();
+        }
+      }, 3000);
+    })();
+  </script>
+</body>
+</html>
