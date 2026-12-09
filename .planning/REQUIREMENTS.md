@@ -35,8 +35,8 @@ Requirements for initial release. Each maps to roadmap phases.
 
 ### Containerization & VPS Deployment
 
-- [ ] **DEPL-01**: Single-container `Dockerfile` using `uv` packages the entire FastAPI app and static UI into one runnable image
-- [ ] **DEPL-02**: `.env.example` and README document all required environment variables, Supabase schema/SQL setup, and VPS Docker run instructions
+- [x] **DEPL-01**: Single-container `Dockerfile` using `uv` packages the entire FastAPI app and static UI into one runnable image
+- [x] **DEPL-02**: `.env.example` and README document all required environment variables, Supabase schema/SQL setup, and VPS Docker run instructions
 
 ## v2 Requirements
 
@@ -72,8 +72,8 @@ Deferred to future release. Tracked but not in current roadmap.
 | AUTH-04 | Phase 3 | Complete |
 | UI-01 | Phase 4 | Complete |
 | UI-02 | Phase 4 | Complete |
-| DEPL-01 | Phase 5 | Pending |
-| DEPL-02 | Phase 5 | Pending |
+| DEPL-01 | Phase 5 | Complete |
+| DEPL-02 | Phase 5 | Complete |
 
 **Coverage:**
 - v1 requirements: 16 total
