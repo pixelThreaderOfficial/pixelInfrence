@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
+import json
 import logging
+import os
 from pathlib import Path
 import time
 from typing import Any, Callable, Literal
@@ -81,6 +83,239 @@ class HealthResponse(BaseModel):
 
     status: Literal["ok"]
     providers: dict[str, ProviderHealth]
+
+
+def _aggregate_usage(
+    logs: list[dict[str, Any]],
+    history_limit: int = 50,
+) -> dict[str, Any]:
+    """Aggregate usage_logs into totals, per-model breakdown, and recent history."""
+    totals = {
+        "requests": 0,
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "total_tokens": 0,
+        "errors": 0,
+    }
+    grouped: dict[tuple[str, str], dict[str, Any]] = {}
+
+    for row in logs:
+        provider = str(row.get("provider") or "unknown")
+        model = str(row.get("model") or "unknown")
+        prompt_tokens = int(row.get("prompt_tokens") or 0)
+        completion_tokens = int(row.get("completion_tokens") or 0)
+        total_tokens = int(row.get("total_tokens") or 0)
+        status_code = int(row.get("status_code") or 0)
+        is_error = 1 if status_code >= 400 else 0
+
+        totals["requests"] += 1
+        totals["prompt_tokens"] += prompt_tokens
+        totals["completion_tokens"] += completion_tokens
+        totals["total_tokens"] += total_tokens
+        totals["errors"] += is_error
+
+        bucket = grouped.setdefault(
+            (provider, model),
+            {
+                "provider": provider,
+                "model": model,
+                "requests": 0,
+                "prompt_tokens": 0,
+                "completion_tokens": 0,
+                "total_tokens": 0,
+                "errors": 0,
+            },
+        )
+        bucket["requests"] += 1
+        bucket["prompt_tokens"] += prompt_tokens
+        bucket["completion_tokens"] += completion_tokens
+        bucket["total_tokens"] += total_tokens
+        bucket["errors"] += is_error
+
+    by_model = sorted(
+        grouped.values(),
+        key=lambda item: (
+            -item["total_tokens"],
+            -item["requests"],
+            item["provider"],
+            item["model"],
+        ),
+    )
+
+    history = [
+        {
+            "id": str(row.get("id") or ""),
+            "provider": str(row.get("provider") or "unknown"),
+            "model": str(row.get("model") or "unknown"),
+            "prompt_tokens": int(row.get("prompt_tokens") or 0),
+            "completion_tokens": int(row.get("completion_tokens") or 0),
+            "total_tokens": int(row.get("total_tokens") or 0),
+            "status_code": int(row.get("status_code") or 0),
+            "created_at": str(row.get("created_at") or ""),
+        }
+        for row in logs[:history_limit]
+    ]
+
+    return {
+        "totals": totals,
+        "by_model": by_model,
+        "history": history,
+    }
+
+
+def _collect_mcp_connections() -> list[dict[str, Any]]:
+    """Inspect MCP_SERVERS env var and .mcp.json without exposing secrets."""
+    discovered: dict[str, str] = {}
+
+    raw_env = os.environ.get("MCP_SERVERS", "").strip()
+    if raw_env:
+        try:
+            parsed = json.loads(raw_env)
+        except json.JSONDecodeError:
+            for item in raw_env.split(","):
+                name = item.strip()
+                if name:
+                    discovered[name] = "configured"
+        else:
+            if isinstance(parsed, dict):
+                for name, cfg in parsed.items():
+                    key = str(name).strip()
+                    if not key:
+                        continue
+                    transport = (
+                        str(cfg.get("type") or cfg.get("transport") or "configured")
+                        if isinstance(cfg, dict)
+                        else "configured"
+                    )
+                    discovered[key] = transport
+            elif isinstance(parsed, list):
+                for item in parsed:
+                    if isinstance(item, str) and item.strip():
+                        discovered[item.strip()] = "configured"
+                    elif isinstance(item, dict) and item.get("name"):
+                        key = str(item["name"]).strip()
+                        transport = str(
+                            item.get("type") or item.get("transport") or "configured"
+                        )
+                        discovered[key] = transport
+
+    mcp_file = Path.cwd() / ".mcp.json"
+    if mcp_file.is_file():
+        try:
+            data = json.loads(mcp_file.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            data = None
+        if isinstance(data, dict):
+            servers = (
+                data["mcpServers"]
+                if isinstance(data.get("mcpServers"), dict)
+                else data
+            )
+            for name, cfg in servers.items():
+                key = str(name).strip()
+                if not key:
+                    continue
+                transport = (
+                    str(cfg.get("type") or cfg.get("transport") or "stdio")
+                    if isinstance(cfg, dict)
+                    else "configured"
+                )
+                discovered.setdefault(key, transport)
+
+    if not discovered:
+        return [
+            {
+                "name": "MCP Servers",
+                "category": "mcp",
+                "status": "unconfigured",
+                "detail": "0 servers configured",
+            }
+        ]
+
+    return [
+        {
+            "name": f"MCP: {name}",
+            "category": "mcp",
+            "status": "configured",
+            "detail": f"transport: {transport}",
+        }
+        for name, transport in sorted(discovered.items())
+    ]
+
+
+def _build_connections_snapshot(
+    settings: Settings,
+    key_slots: dict[str, list[dict[str, Any]]],
+) -> list[dict[str, Any]]:
+    """Build secret-free status entries for providers, core services, and MCPs."""
+    connections: list[dict[str, Any]] = []
+
+    provider_specs = (
+        ("groq", "Groq (ChatGroq)", settings.groq_default_model),
+        ("gemini", "Google Gemini (ChatGoogleGenerativeAI)", settings.gemini_default_model),
+        ("nvidia", "NVIDIA Nemotron (ChatNVIDIA)", settings.nvidia_default_model),
+    )
+    for key, label, default_model in provider_specs:
+        slots = key_slots.get(key, [])
+        active = sum(1 for slot in slots if slot.get("status") == "active")
+        cooldown = sum(1 for slot in slots if slot.get("status") == "cooldown")
+        status_label = (
+            "connected"
+            if active > 0
+            else ("cooldown" if slots else "unconfigured")
+        )
+        connections.append(
+            {
+                "name": label,
+                "category": "provider",
+                "status": status_label,
+                "detail": f"{active} active, {cooldown} cooldown · default: {default_model}",
+            }
+        )
+
+    connections.append(
+        {
+            "name": "LangGraph StateGraph Router",
+            "category": "orchestration",
+            "status": "connected",
+            "detail": "Round-robin balancing & cooldown fallback",
+        }
+    )
+
+    supabase_ok = bool(
+        settings.supabase_url
+        and settings.supabase_service_role_key.get_secret_value()
+        and settings.supabase_jwt_secret.get_secret_value()
+    )
+    connections.append(
+        {
+            "name": "Supabase Auth & Postgres",
+            "category": "database_auth",
+            "status": "connected" if supabase_ok else "unconfigured",
+            "detail": (
+                "JWT + 2FA TOTP & usage_logs store"
+                if supabase_ok
+                else "Missing Supabase credentials"
+            ),
+        }
+    )
+
+    resend_ok = bool(settings.resend_api_key.get_secret_value())
+    connections.append(
+        {
+            "name": "Resend Email",
+            "category": "email",
+            "status": "configured" if resend_ok else "unconfigured",
+            "detail": (
+                f"From: {settings.resend_from_email or 'default'}"
+                if resend_ok
+                else "No Resend API key configured"
+            ),
+        }
+    )
+
+    connections.extend(_collect_mcp_connections())
+    return connections
 
 
 def create_app(
@@ -272,6 +507,28 @@ def create_app(
     @application.get("/debug", include_in_schema=False)
     def debug_page() -> FileResponse:
         return FileResponse(STATIC_DIR / "debug.html")
+
+    @application.get("/snapshot", include_in_schema=False)
+    def snapshot_page() -> FileResponse:
+        return FileResponse(STATIC_DIR / "snapshot.html")
+
+    @application.get("/snapshot/data")
+    def snapshot_data(
+        user: AuthenticatedUser = Depends(get_current_user),
+    ) -> dict[str, Any]:
+        usage_logs = resolved_store.list_usage_logs(limit=200)
+        key_slots = key_pool.snapshot_slots()
+        return {
+            "user": {"user_id": user.user_id, "email": user.email, "aal": user.aal},
+            "generated_at": datetime.now(timezone.utc).isoformat(),
+            "usage": _aggregate_usage(usage_logs, history_limit=50),
+            "cache": {
+                "summary": debug_store.summary(),
+                "key_pool": key_slots,
+                "recent_errors": debug_store.get_errors(limit=10),
+            },
+            "connections": _build_connections_snapshot(resolved_settings, key_slots),
+        }
 
     @application.get("/debug/overview")
     def debug_overview(

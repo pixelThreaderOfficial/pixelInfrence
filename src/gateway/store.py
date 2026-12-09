@@ -88,6 +88,10 @@ class GatewayStore(Protocol):
         """Record a completion usage log entry."""
         ...
 
+    def list_usage_logs(self, limit: int = 200) -> list[dict[str, Any]]:
+        """List recent usage log entries ordered newest-first."""
+        ...
+
 
 class SupabaseGatewayStore:
     """Supabase Postgres-backed store using the service_role client."""
@@ -292,6 +296,20 @@ class SupabaseGatewayStore:
             .execute()
         )
 
+    def list_usage_logs(self, limit: int = 200) -> list[dict[str, Any]]:
+        client = self._get_client()
+        response = (
+            client.table("usage_logs")
+            .select(
+                "id, user_id, api_key_id, provider, model, prompt_tokens, "
+                "completion_tokens, total_tokens, status_code, created_at"
+            )
+            .order("created_at", desc=True)
+            .limit(limit)
+            .execute()
+        )
+        return [dict(row) for row in (response.data or [])]
+
 
 class InMemoryGatewayStore:
     """Thread-safe in-memory GatewayStore for deterministic testing."""
@@ -450,3 +468,7 @@ class InMemoryGatewayStore:
                     "created_at": _utc_now_iso(),
                 }
             )
+
+    def list_usage_logs(self, limit: int = 200) -> list[dict[str, Any]]:
+        with self._lock:
+            return [dict(row) for row in reversed(self.usage_logs)][:limit]

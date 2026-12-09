@@ -1,0 +1,479 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Snapshot Console — LLM Inference Gateway</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <div class="container">
+    <header class="topbar">
+      <div class="topbar-title">
+        <h1>Usage &amp; System Snapshot</h1>
+        <p id="snapshot-meta" class="muted">Authenticated via 2FA TOTP (AAL2) · Token usage, cache &amp; connections</p>
+      </div>
+      <div class="topbar-actions">
+        <label class="muted" style="display:flex;align-items:center;gap:6px;font-size:0.85rem;">
+          <input id="auto-refresh-toggle" type="checkbox" checked style="width:auto;">
+          Auto-refresh (5s)
+        </label>
+        <button id="refresh-snapshot-btn" type="button" class="btn btn-secondary btn-sm">Refresh</button>
+        <a href="/dashboard" class="btn btn-secondary btn-sm">Dashboard</a>
+        <a href="/debug" class="btn btn-secondary btn-sm">Debug Console</a>
+        <button id="signout-btn" type="button" class="btn btn-secondary btn-sm">Sign Out</button>
+      </div>
+    </header>
+
+    <div id="snapshot-alert" class="alert hidden" role="status"></div>
+
+    <section class="card">
+      <div class="section-header">
+        <h2>Summary</h2>
+        <span id="generated-at-pill" class="badge badge-info">Updated: —</span>
+      </div>
+      <div id="stats-grid" class="stats-grid">
+        <div class="stat-card">
+          <div class="stat-label">Total Requests</div>
+          <div id="stat-requests" class="stat-value">0</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Total Tokens</div>
+          <div id="stat-tokens" class="stat-value">0</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Cached Errors</div>
+          <div id="stat-errors" class="stat-value">0</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Active Provider Keys</div>
+          <div id="stat-active-keys" class="stat-value">0</div>
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="section-header">
+        <h2>Usage by Model &amp; Provider</h2>
+        <span id="model-count-pill" class="badge badge-info">0 models</span>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Provider</th>
+              <th>Model</th>
+              <th>Requests</th>
+              <th>Prompt</th>
+              <th>Completion</th>
+              <th>Total Tokens</th>
+              <th>Errors</th>
+            </tr>
+          </thead>
+          <tbody id="by-model-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="section-header">
+        <h2>Connected Tools, Providers &amp; MCPs</h2>
+        <span id="connections-count-pill" class="badge badge-info">0 integrations</span>
+      </div>
+      <div id="connections-grid" class="health-grid"></div>
+    </section>
+
+    <section class="card">
+      <div class="section-header">
+        <h2>Current Cache &amp; Key Pool</h2>
+        <span id="cache-uptime-pill" class="badge badge-info">Uptime: —</span>
+      </div>
+      <div id="cache-summary-row" class="stats-grid" style="margin-bottom:16px;"></div>
+      <div id="key-pool-grid" class="health-grid" style="margin-bottom:16px;"></div>
+      <h3 style="margin:12px 0 8px;">Recent Cached Errors</h3>
+      <div id="recent-errors-list"></div>
+    </section>
+
+    <section class="card">
+      <div class="section-header">
+        <h2>Recent Usage History</h2>
+        <span id="history-count-pill" class="badge badge-info">0 entries</span>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Time (UTC)</th>
+              <th>Provider</th>
+              <th>Model</th>
+              <th>Prompt</th>
+              <th>Completion</th>
+              <th>Total</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="history-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <script src="/static/app.js"></script>
+  <script>
+    (function () {
+      const token = GatewayUI.requireAuth();
+      if (!token) return;
+
+      const alertEl = document.getElementById("snapshot-alert");
+      const metaEl = document.getElementById("snapshot-meta");
+      const generatedAtPill = document.getElementById("generated-at-pill");
+      const statRequests = document.getElementById("stat-requests");
+      const statTokens = document.getElementById("stat-tokens");
+      const statErrors = document.getElementById("stat-errors");
+      const statActiveKeys = document.getElementById("stat-active-keys");
+      const modelCountPill = document.getElementById("model-count-pill");
+      const byModelTbody = document.getElementById("by-model-tbody");
+      const connectionsCountPill = document.getElementById("connections-count-pill");
+      const connectionsGrid = document.getElementById("connections-grid");
+      const cacheUptimePill = document.getElementById("cache-uptime-pill");
+      const cacheSummaryRow = document.getElementById("cache-summary-row");
+      const keyPoolGrid = document.getElementById("key-pool-grid");
+      const recentErrorsList = document.getElementById("recent-errors-list");
+      const historyCountPill = document.getElementById("history-count-pill");
+      const historyTbody = document.getElementById("history-tbody");
+      const autoToggle = document.getElementById("auto-refresh-toggle");
+
+      function formatNumber(val) {
+        return Number(val || 0).toLocaleString();
+      }
+
+      function badgeClassForStatus(statusStr) {
+        if (statusStr === "connected" || statusStr === "configured") return "badge badge-ok";
+        if (statusStr === "cooldown") return "badge badge-warn";
+        return "badge badge-info";
+      }
+
+      function renderSummaryCards(totals, cacheSummary, keyPool) {
+        statRequests.textContent = formatNumber(totals.requests);
+        statTokens.textContent = formatNumber(totals.total_tokens);
+        statErrors.textContent = formatNumber(cacheSummary.error_count);
+
+        let activeCount = 0;
+        for (const slots of Object.values(keyPool || {})) {
+          for (const slot of slots) {
+            if (slot.status === "active") activeCount += 1;
+          }
+        }
+        statActiveKeys.textContent = formatNumber(activeCount);
+      }
+
+      function renderByModel(rows) {
+        modelCountPill.textContent = rows.length + (rows.length === 1 ? " model" : " models");
+        if (!rows.length) {
+          const tr = document.createElement("tr");
+          const td = document.createElement("td");
+          td.colSpan = 7;
+          td.className = "muted";
+          td.textContent = "No completion usage recorded yet.";
+          tr.appendChild(td);
+          byModelTbody.replaceChildren(tr);
+          return;
+        }
+
+        const trs = rows.map((row) => {
+          const tr = document.createElement("tr");
+
+          const tdProv = document.createElement("td");
+          tdProv.textContent = row.provider || "—";
+          tr.appendChild(tdProv);
+
+          const tdModel = document.createElement("td");
+          tdModel.className = "mono";
+          tdModel.textContent = row.model || "—";
+          tr.appendChild(tdModel);
+
+          const tdReq = document.createElement("td");
+          tdReq.textContent = formatNumber(row.requests);
+          tr.appendChild(tdReq);
+
+          const tdPrompt = document.createElement("td");
+          tdPrompt.textContent = formatNumber(row.prompt_tokens);
+          tr.appendChild(tdPrompt);
+
+          const tdComp = document.createElement("td");
+          tdComp.textContent = formatNumber(row.completion_tokens);
+          tr.appendChild(tdComp);
+
+          const tdTotal = document.createElement("td");
+          tdTotal.textContent = formatNumber(row.total_tokens);
+          tr.appendChild(tdTotal);
+
+          const tdErr = document.createElement("td");
+          tdErr.textContent = formatNumber(row.errors);
+          tr.appendChild(tdErr);
+
+          return tr;
+        });
+        byModelTbody.replaceChildren(...trs);
+      }
+
+      function renderConnections(items) {
+        connectionsCountPill.textContent =
+          items.length + (items.length === 1 ? " integration" : " integrations");
+
+        const cards = items.map((item) => {
+          const card = document.createElement("div");
+          card.className = "health-card";
+
+          const header = document.createElement("div");
+          header.style.display = "flex";
+          header.style.justifyContent = "space-between";
+          header.style.alignItems = "center";
+          header.style.gap = "8px";
+          header.style.marginBottom = "6px";
+
+          const title = document.createElement("h3");
+          title.style.margin = "0";
+          title.textContent = item.name || "Unknown";
+
+          const badge = document.createElement("span");
+          badge.className = badgeClassForStatus(item.status);
+          badge.textContent = item.status || "unknown";
+
+          header.appendChild(title);
+          header.appendChild(badge);
+          card.appendChild(header);
+
+          const cat = document.createElement("div");
+          cat.className = "muted";
+          cat.style.fontSize = "0.78rem";
+          cat.style.marginBottom = "4px";
+          cat.textContent = "Category: " + (item.category || "other");
+          card.appendChild(cat);
+
+          const detail = document.createElement("div");
+          detail.style.fontSize = "0.86rem";
+          detail.textContent = item.detail || "";
+          card.appendChild(detail);
+
+          return card;
+        });
+        connectionsGrid.replaceChildren(...cards);
+      }
+
+      function renderCache(cache) {
+        const summary = cache.summary || {};
+        const uptimeSec = summary.uptime_seconds != null ? summary.uptime_seconds : 0;
+        cacheUptimePill.textContent = "Uptime: " + uptimeSec + "s";
+
+        const summaryCards = [
+          { label: "Uptime (s)", value: formatNumber(uptimeSec) },
+          { label: "Buffered Logs", value: formatNumber(summary.log_count) },
+          { label: "Cached Errors", value: formatNumber(summary.error_count) },
+        ].map((item) => {
+          const box = document.createElement("div");
+          box.className = "stat-card";
+          const lbl = document.createElement("div");
+          lbl.className = "stat-label";
+          lbl.textContent = item.label;
+          const val = document.createElement("div");
+          val.className = "stat-value";
+          val.textContent = item.value;
+          box.appendChild(lbl);
+          box.appendChild(val);
+          return box;
+        });
+        cacheSummaryRow.replaceChildren(...summaryCards);
+
+        const poolCards = [];
+        for (const [provider, slots] of Object.entries(cache.key_pool || {})) {
+          const card = document.createElement("div");
+          card.className = "health-card";
+
+          const title = document.createElement("h3");
+          title.textContent = provider;
+          card.appendChild(title);
+
+          if (!slots.length) {
+            const empty = document.createElement("p");
+            empty.className = "muted";
+            empty.textContent = "No keys configured";
+            card.appendChild(empty);
+          } else {
+            for (const slot of slots) {
+              const row = document.createElement("div");
+              row.className = "health-stat";
+
+              const label = document.createElement("span");
+              label.textContent = "Key #" + slot.slot;
+
+              const badge = document.createElement("span");
+              badge.className =
+                slot.status === "active" ? "badge badge-ok" : "badge badge-warn";
+              badge.textContent =
+                slot.status === "active"
+                  ? "active"
+                  : "cooldown (" + slot.cooldown_remaining_seconds + "s)";
+
+              row.appendChild(label);
+              row.appendChild(badge);
+              card.appendChild(row);
+            }
+          }
+          poolCards.push(card);
+        }
+        keyPoolGrid.replaceChildren(...poolCards);
+
+        const errors = cache.recent_errors || [];
+        if (!errors.length) {
+          const empty = document.createElement("p");
+          empty.className = "muted";
+          empty.textContent = "No cached errors.";
+          recentErrorsList.replaceChildren(empty);
+          return;
+        }
+
+        const errItems = errors.map((err) => {
+          const item = document.createElement("div");
+          item.className = "debug-error-item";
+
+          const header = document.createElement("div");
+          header.className = "debug-error-head";
+
+          const left = document.createElement("span");
+          left.className = "mono";
+          left.textContent =
+            (err.error_type || "Error") +
+            (err.count > 1 ? " (×" + err.count + ")" : "");
+
+          const right = document.createElement("span");
+          right.className = "muted";
+          right.textContent = err.last_seen || err.timestamp || "";
+
+          header.appendChild(left);
+          header.appendChild(right);
+          item.appendChild(header);
+
+          const msg = document.createElement("div");
+          msg.className = "debug-error-msg";
+          msg.textContent = err.message || "";
+          item.appendChild(msg);
+
+          return item;
+        });
+        recentErrorsList.replaceChildren(...errItems);
+      }
+
+      function renderHistory(rows) {
+        historyCountPill.textContent =
+          rows.length + (rows.length === 1 ? " entry" : " entries");
+        if (!rows.length) {
+          const tr = document.createElement("tr");
+          const td = document.createElement("td");
+          td.colSpan = 7;
+          td.className = "muted";
+          td.textContent = "No recent usage history.";
+          tr.appendChild(td);
+          historyTbody.replaceChildren(tr);
+          return;
+        }
+
+        const trs = rows.map((row) => {
+          const tr = document.createElement("tr");
+
+          const tdTime = document.createElement("td");
+          tdTime.className = "mono";
+          tdTime.textContent = row.created_at || "—";
+          tr.appendChild(tdTime);
+
+          const tdProv = document.createElement("td");
+          tdProv.textContent = row.provider || "—";
+          tr.appendChild(tdProv);
+
+          const tdModel = document.createElement("td");
+          tdModel.className = "mono";
+          tdModel.textContent = row.model || "—";
+          tr.appendChild(tdModel);
+
+          const tdPrompt = document.createElement("td");
+          tdPrompt.textContent = formatNumber(row.prompt_tokens);
+          tr.appendChild(tdPrompt);
+
+          const tdComp = document.createElement("td");
+          tdComp.textContent = formatNumber(row.completion_tokens);
+          tr.appendChild(tdComp);
+
+          const tdTotal = document.createElement("td");
+          tdTotal.textContent = formatNumber(row.total_tokens);
+          tr.appendChild(tdTotal);
+
+          const tdStatus = document.createElement("td");
+          const badge = document.createElement("span");
+          const code = Number(row.status_code || 0);
+          badge.className = code >= 400 ? "badge badge-error" : "badge badge-ok";
+          badge.textContent = String(code || "—");
+          tdStatus.appendChild(badge);
+          tr.appendChild(tdStatus);
+
+          return tr;
+        });
+        historyTbody.replaceChildren(...trs);
+      }
+
+      async function loadSnapshot() {
+        try {
+          const data = await GatewayUI.apiFetch("/snapshot/data");
+          GatewayUI.hideAlert(alertEl);
+          if (data.user && data.user.email) {
+            metaEl.textContent =
+              "Signed in as " +
+              data.user.email +
+              " (" +
+              (data.user.aal || "aal2") +
+              ") · Token usage, cache & connections";
+          }
+          generatedAtPill.textContent = "Updated: " + (data.generated_at || "—");
+
+          const usage = data.usage || {};
+          const cache = data.cache || {};
+          renderSummaryCards(
+            usage.totals || {},
+            cache.summary || {},
+            cache.key_pool || {}
+          );
+          renderByModel(usage.by_model || []);
+          renderConnections(data.connections || []);
+          renderCache(cache);
+          renderHistory(usage.history || []);
+        } catch (err) {
+          if (err.status === 401 || err.status === 403) {
+            GatewayUI.clearSession();
+            window.location.href = "/login";
+            return;
+          }
+          GatewayUI.showAlert(alertEl, err.message, "error");
+        }
+      }
+
+      document
+        .getElementById("refresh-snapshot-btn")
+        .addEventListener("click", loadSnapshot);
+
+      document
+        .getElementById("signout-btn")
+        .addEventListener("click", function () {
+          GatewayUI.clearSession();
+          window.location.href = "/login";
+        });
+
+      setInterval(function () {
+        if (autoToggle.checked) {
+          loadSnapshot();
+        }
+      }, 5000);
+
+      loadSnapshot();
+    })();
+  </script>
+</body>
+</html>
