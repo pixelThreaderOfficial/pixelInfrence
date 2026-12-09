@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -60,3 +60,129 @@ class ChatCompletionResponse(BaseModel):
     provider: ProviderName
     choices: list[ChatCompletionChoice]
     usage: UsageInfo
+
+
+class InviteRequest(BaseModel):
+    """Admin request to invite a user by email."""
+
+    email: str
+
+
+class InviteResponse(BaseModel):
+    """Response after creating and emailing an invite."""
+
+    status: Literal["sent"] = "sent"
+    email: str
+    expires_at: str
+
+
+class SignupRequest(BaseModel):
+    """Invite-gated user registration payload."""
+
+    token: str
+    email: str
+    password: str = Field(min_length=8)
+
+
+class SignupResponse(BaseModel):
+    """Response after invite-validated signup."""
+
+    user_id: str
+    email: str
+    mfa_required: bool = True
+
+
+class LoginRequest(BaseModel):
+    """Email/password login payload."""
+
+    email: str
+    password: str
+
+
+class LoginResponse(BaseModel):
+    """Supabase session tokens and MFA enrollment status."""
+
+    access_token: str
+    refresh_token: str
+    token_type: Literal["bearer"] = "bearer"
+    aal: str
+    mfa_enrolled: bool
+    factors: list[dict[str, Any]]
+
+
+class MFAEnrollRequest(BaseModel):
+    """TOTP factor enrollment payload."""
+
+    friendly_name: str = "Gateway TOTP"
+
+
+class MFAEnrollResponse(BaseModel):
+    """TOTP enrollment details including QR code and secret."""
+
+    factor_id: str
+    qr_code: str
+    secret: str
+    uri: str
+
+
+class MFAChallengeRequest(BaseModel):
+    """Request to initiate an MFA challenge for a factor."""
+
+    factor_id: str
+
+
+class MFAChallengeResponse(BaseModel):
+    """Issued MFA challenge metadata."""
+
+    challenge_id: str
+    expires_at: int | str | None = None
+
+
+class MFAVerifyRequest(BaseModel):
+    """TOTP verification payload to upgrade session to AAL2."""
+
+    factor_id: str
+    challenge_id: str
+    code: str
+
+
+class MFAVerifyResponse(BaseModel):
+    """Upgraded AAL2 session tokens."""
+
+    access_token: str
+    refresh_token: str
+    token_type: Literal["bearer"] = "bearer"
+    aal: str = "aal2"
+
+
+class CreateApiKeyRequest(BaseModel):
+    """Request to mint a new personal gateway API key."""
+
+    name: str = Field(min_length=1, max_length=100)
+
+
+class CreateApiKeyResponse(BaseModel):
+    """Newly created API key returned once in plaintext."""
+
+    id: str
+    name: str
+    key_prefix: str
+    api_key: str
+    created_at: str
+
+
+class ApiKeyInfo(BaseModel):
+    """Non-sensitive API key metadata."""
+
+    id: str
+    name: str
+    key_prefix: str
+    created_at: str
+    revoked_at: str | None = None
+    last_used_at: str | None = None
+
+
+class ListApiKeysResponse(BaseModel):
+    """List of API keys belonging to the authenticated user."""
+
+    keys: list[ApiKeyInfo]

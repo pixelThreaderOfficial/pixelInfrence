@@ -2,13 +2,28 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
 import logging
 from typing import Any, Callable, Literal
 
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException, status
 from langchain_core.language_models.chat_models import BaseChatModel
 from pydantic import BaseModel
 
+from gateway.auth import (
+    AuthService,
+    AuthenticatedUser,
+    EmailSender,
+    ResendEmailSender,
+    SupabaseAuthService,
+    authenticate_api_key,
+    generate_gateway_api_key,
+    generate_invite_token,
+    get_current_user,
+    get_current_user_any_aal,
+    hash_token,
+    verify_admin_secret,
+)
 from gateway.config import Settings, get_settings, redact_text
 from gateway.providers import build_chat_model
 from gateway.router import (
@@ -17,7 +32,27 @@ from gateway.router import (
     KeyPoolManager,
     UpstreamProviderError,
 )
-from gateway.schemas import ChatCompletionRequest, ChatCompletionResponse
+from gateway.schemas import (
+    ApiKeyInfo,
+    ChatCompletionRequest,
+    ChatCompletionResponse,
+    CreateApiKeyRequest,
+    CreateApiKeyResponse,
+    InviteRequest,
+    InviteResponse,
+    ListApiKeysResponse,
+    LoginRequest,
+    LoginResponse,
+    MFAChallengeRequest,
+    MFAChallengeResponse,
+    MFAEnrollRequest,
+    MFAEnrollResponse,
+    MFAVerifyRequest,
+    MFAVerifyResponse,
+    SignupRequest,
+    SignupResponse,
+)
+from gateway.store import GatewayStore, SupabaseGatewayStore
 
 logger = logging.getLogger("gateway.main")
 
@@ -40,11 +75,21 @@ def create_app(
     settings: Settings | None = None,
     model_factory: Callable[..., BaseChatModel] = build_chat_model,
     clock: Callable[[], float] | None = None,
+    store: GatewayStore | None = None,
+    auth_service: AuthService | None = None,
+    email_sender: EmailSender | None = None,
 ) -> FastAPI:
     """Create and configure the FastAPI gateway application."""
     resolved_settings = settings or get_settings()
+    resolved_store: GatewayStore = store or SupabaseGatewayStore(resolved_settings)
+    resolved_auth: AuthService = auth_service or SupabaseAuthService(resolved_settings)
+    resolved_email: EmailSender = email_sender or ResendEmailSender(resolved_settings)
+
     application = FastAPI(title="LLM Inference Gateway", version="0.1.0")
     application.state.settings = resolved_settings
+    application.state.store = resolved_store
+    application.state.auth_service = resolved_auth
+    application.state.email_sender = resolved_email
     application.state.provider_key_counts = {
         provider: {"active": count, "cooldown": 0}
         for provider, count in resolved_settings.provider_key_counts().items()
@@ -88,17 +133,229 @@ def create_app(
         }
         return HealthResponse(status="ok", providers=providers)
 
+    @application.post("/admin/invite", response_model=InviteResponse)
+    def admin_invite(
+        request: InviteRequest,
+        x_admin_secret: str | None = Header(default=None, alias="X-Admin-Secret"),
+    ) -> InviteResponse:
+        expected = resolved_settings.admin_secret.get_secret_value()
+        if not verify_admin_secret(x_admin_secret, expected):
+            status_code = (
+                status.HTTP_401_UNAUTHORIZED
+                if not x_admin_secret
+                else status.HTTP_403_FORBIDDEN
+            )
+            raise HTTPException(
+                status_code=status_code,
+                detail="Invalid or missing admin secret",
+            )
+
+        normalized_email = request.email.strip().lower()
+        raw_token = generate_invite_token()
+        token_hash = hash_token(raw_token)
+        expires_at = (
+            datetime.now(timezone.utc)
+            + timedelta(hours=resolved_settings.invite_ttl_hours)
+        ).isoformat()
+
+        resolved_store.create_invite(
+            email=normalized_email,
+            token_hash=token_hash,
+            expires_at=expires_at,
+        )
+        signup_url = (
+            f"{resolved_settings.app_base_url.rstrip('/')}/signup?token={raw_token}"
+        )
+        resolved_email.send_invite(
+            to_email=normalized_email,
+            signup_url=signup_url,
+            expires_at=expires_at,
+        )
+        return InviteResponse(
+            status="sent",
+            email=normalized_email,
+            expires_at=expires_at,
+        )
+
+    @application.post("/auth/signup", response_model=SignupResponse)
+    def auth_signup(request: SignupRequest) -> SignupResponse:
+        normalized_email = request.email.strip().lower()
+        token_hash = hash_token(request.token)
+        invite = resolved_store.get_invite_by_token_hash(token_hash)
+        if invite is None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid invite token",
+            )
+        if invite.get("used_at") is not None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invite token has already been used",
+            )
+        expires_raw = str(invite["expires_at"]).replace("Z", "+00:00")
+        expires_at = datetime.fromisoformat(expires_raw)
+        if expires_at.tzinfo is None:
+            expires_at = expires_at.replace(tzinfo=timezone.utc)
+        if expires_at <= datetime.now(timezone.utc):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invite token has expired",
+            )
+        if str(invite["email"]).strip().lower() != normalized_email:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Invite email does not match",
+            )
+
+        user_info = resolved_auth.sign_up(
+            email=normalized_email,
+            password=request.password,
+        )
+        consumed = resolved_store.mark_invite_used(
+            invite["id"],
+            datetime.now(timezone.utc).isoformat(),
+        )
+        if not consumed:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invite token has already been used",
+            )
+
+        return SignupResponse(
+            user_id=user_info["user_id"],
+            email=user_info.get("email", normalized_email),
+            mfa_required=True,
+        )
+
+    @application.post("/auth/login", response_model=LoginResponse)
+    def auth_login(request: LoginRequest) -> LoginResponse:
+        result = resolved_auth.sign_in_with_password(
+            email=request.email.strip().lower(),
+            password=request.password,
+        )
+        return LoginResponse(**result)
+
+    @application.post("/auth/mfa/enroll", response_model=MFAEnrollResponse)
+    def auth_mfa_enroll(
+        request: MFAEnrollRequest,
+        user: AuthenticatedUser = Depends(get_current_user_any_aal),
+        x_refresh_token: str | None = Header(default=None, alias="X-Refresh-Token"),
+    ) -> MFAEnrollResponse:
+        result = resolved_auth.mfa_enroll(
+            access_token=user.access_token,
+            refresh_token=x_refresh_token,
+            friendly_name=request.friendly_name,
+        )
+        return MFAEnrollResponse(**result)
+
+    @application.post("/auth/mfa/challenge", response_model=MFAChallengeResponse)
+    def auth_mfa_challenge(
+        request: MFAChallengeRequest,
+        user: AuthenticatedUser = Depends(get_current_user_any_aal),
+        x_refresh_token: str | None = Header(default=None, alias="X-Refresh-Token"),
+    ) -> MFAChallengeResponse:
+        result = resolved_auth.mfa_challenge(
+            access_token=user.access_token,
+            refresh_token=x_refresh_token,
+            factor_id=request.factor_id,
+        )
+        return MFAChallengeResponse(**result)
+
+    @application.post("/auth/mfa/verify", response_model=MFAVerifyResponse)
+    def auth_mfa_verify(
+        request: MFAVerifyRequest,
+        user: AuthenticatedUser = Depends(get_current_user_any_aal),
+        x_refresh_token: str | None = Header(default=None, alias="X-Refresh-Token"),
+    ) -> MFAVerifyResponse:
+        result = resolved_auth.mfa_verify(
+            access_token=user.access_token,
+            refresh_token=x_refresh_token,
+            factor_id=request.factor_id,
+            challenge_id=request.challenge_id,
+            code=request.code,
+        )
+        return MFAVerifyResponse(**result)
+
+    @application.post("/keys", response_model=CreateApiKeyResponse)
+    def create_key(
+        request: CreateApiKeyRequest,
+        user: AuthenticatedUser = Depends(get_current_user),
+    ) -> CreateApiKeyResponse:
+        raw_key, key_prefix, key_hash = generate_gateway_api_key()
+        record = resolved_store.create_api_key(
+            user_id=user.user_id,
+            name=request.name.strip(),
+            key_prefix=key_prefix,
+            key_hash=key_hash,
+        )
+        return CreateApiKeyResponse(
+            id=str(record["id"]),
+            name=str(record["name"]),
+            key_prefix=str(record["key_prefix"]),
+            api_key=raw_key,
+            created_at=str(record["created_at"]),
+        )
+
+    @application.get("/keys", response_model=ListApiKeysResponse)
+    def list_keys(
+        user: AuthenticatedUser = Depends(get_current_user),
+    ) -> ListApiKeysResponse:
+        rows = resolved_store.list_api_keys(user.user_id)
+        return ListApiKeysResponse(
+            keys=[
+                ApiKeyInfo(
+                    id=str(row["id"]),
+                    name=str(row["name"]),
+                    key_prefix=str(row["key_prefix"]),
+                    created_at=str(row["created_at"]),
+                    revoked_at=row.get("revoked_at"),
+                    last_used_at=row.get("last_used_at"),
+                )
+                for row in rows
+            ]
+        )
+
+    @application.delete("/keys/{key_id}")
+    def delete_key(
+        key_id: str,
+        user: AuthenticatedUser = Depends(get_current_user),
+    ) -> dict[str, str]:
+        revoked = resolved_store.revoke_api_key(
+            user_id=user.user_id,
+            key_id=key_id,
+            revoked_at=datetime.now(timezone.utc).isoformat(),
+        )
+        if not revoked:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="API key not found",
+            )
+        return {"status": "revoked", "id": key_id}
+
     @application.post("/v1/chat/completions", response_model=ChatCompletionResponse)
     async def chat_completions(
         request: ChatCompletionRequest,
+        api_key: dict[str, Any] = Depends(authenticate_api_key),
     ) -> ChatCompletionResponse:
         if request.stream:
             raise HTTPException(
                 status_code=400,
                 detail="Streaming (stream=true) is not supported in v1.",
             )
+
         try:
-            return await router.complete(request)
+            resolved_store.touch_api_key_last_used(
+                str(api_key["id"]),
+                datetime.now(timezone.utc).isoformat(),
+            )
+        except Exception as exc:
+            logger.warning(
+                "Failed to update api_key last_used_at: %s",
+                redact_text(str(exc), resolved_settings),
+            )
+
+        try:
+            response = await router.complete(request)
         except AllKeysExhaustedError as exc:
             raise HTTPException(
                 status_code=503,
@@ -115,6 +372,25 @@ def create_app(
                 status_code=502,
                 detail=redact_text(str(exc), resolved_settings),
             ) from exc
+
+        try:
+            resolved_store.log_usage(
+                user_id=str(api_key["user_id"]),
+                api_key_id=str(api_key["id"]),
+                provider=response.provider,
+                model=response.model,
+                prompt_tokens=response.usage.prompt_tokens,
+                completion_tokens=response.usage.completion_tokens,
+                total_tokens=response.usage.total_tokens,
+                status_code=200,
+            )
+        except Exception as exc:
+            logger.warning(
+                "Failed to log usage: %s",
+                redact_text(str(exc), resolved_settings),
+            )
+
+        return response
 
     return application
 

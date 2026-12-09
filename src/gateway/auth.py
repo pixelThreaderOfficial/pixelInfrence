@@ -1,0 +1,367 @@
+"""Authentication, hashing, JWT/TOTP verification, and Resend email services."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+import hashlib
+import hmac
+import logging
+import secrets
+from typing import Any, Protocol
+
+from fastapi import Depends, HTTPException, Request, status
+import jwt
+import resend
+from supabase import Client, create_client
+
+from gateway.config import Settings, redact_text
+
+logger = logging.getLogger("gateway.auth")
+
+
+def hash_token(raw: str) -> str:
+    """Return the lowercase SHA-256 hex digest of a raw token or API key."""
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def generate_invite_token() -> str:
+    """Generate a cryptographically random URL-safe invite token."""
+    return secrets.token_urlsafe(32)
+
+
+def generate_gateway_api_key() -> tuple[str, str, str]:
+    """Generate a personal gateway API key, its display prefix, and SHA-256 hash."""
+    raw = f"gw_{secrets.token_urlsafe(32)}"
+    prefix = raw[:10]
+    key_hash = hash_token(raw)
+    return raw, prefix, key_hash
+
+
+def verify_admin_secret(provided: str | None, expected: str) -> bool:
+    """Constant-time verification of the admin secret header."""
+    if not provided or not expected:
+        return False
+    return hmac.compare_digest(provided.encode("utf-8"), expected.encode("utf-8"))
+
+
+class EmailSender(Protocol):
+    """Protocol for sending invite emails."""
+
+    def send_invite(
+        self, *, to_email: str, signup_url: str, expires_at: str
+    ) -> None:
+        """Send an invitation email containing the single-use signup link."""
+        ...
+
+
+class ResendEmailSender:
+    """Resend-backed invite email sender."""
+
+    def __init__(self, settings: Settings) -> None:
+        self._settings = settings
+
+    def send_invite(
+        self, *, to_email: str, signup_url: str, expires_at: str
+    ) -> None:
+        api_key = self._settings.resend_api_key.get_secret_value().strip()
+        from_email = self._settings.resend_from_email.strip()
+        if not api_key or not from_email:
+            raise RuntimeError(
+                "RESEND_API_KEY and RESEND_FROM_EMAIL must be configured."
+            )
+        resend.api_key = api_key
+        html = (
+            "<p>You have been invited to the LLM Inference Gateway.</p>"
+            f'<p><a href="{signup_url}">Click here to create your account</a></p>'
+            f"<p>This single-use link expires at {expires_at}.</p>"
+        )
+        try:
+            resend.Emails.send(
+                {
+                    "from": from_email,
+                    "to": [to_email],
+                    "subject": "Your LLM Inference Gateway Invite",
+                    "html": html,
+                }
+            )
+        except Exception as exc:
+            logger.error(
+                "Failed to send invite email: %s",
+                redact_text(str(exc), self._settings),
+            )
+            raise
+
+
+class AuthService(Protocol):
+    """Protocol wrapping Supabase Auth signup, login, and TOTP MFA operations."""
+
+    def sign_up(self, *, email: str, password: str) -> dict[str, Any]:
+        """Create a new user account."""
+        ...
+
+    def sign_in_with_password(self, *, email: str, password: str) -> dict[str, Any]:
+        """Sign in with email and password."""
+        ...
+
+    def mfa_enroll(
+        self,
+        *,
+        access_token: str,
+        refresh_token: str | None,
+        friendly_name: str,
+    ) -> dict[str, Any]:
+        """Enroll a new TOTP factor for the authenticated user."""
+        ...
+
+    def mfa_challenge(
+        self,
+        *,
+        access_token: str,
+        refresh_token: str | None,
+        factor_id: str,
+    ) -> dict[str, Any]:
+        """Create a TOTP challenge for an enrolled factor."""
+        ...
+
+    def mfa_verify(
+        self,
+        *,
+        access_token: str,
+        refresh_token: str | None,
+        factor_id: str,
+        challenge_id: str,
+        code: str,
+    ) -> dict[str, Any]:
+        """Verify a TOTP code and upgrade the session to AAL2."""
+        ...
+
+
+class SupabaseAuthService:
+    """Supabase Auth client wrapper using ephemeral per-call clients for MFA."""
+
+    def __init__(self, settings: Settings) -> None:
+        self._settings = settings
+
+    def _new_client(self) -> Client:
+        url = self._settings.supabase_url.strip()
+        anon_key = self._settings.supabase_anon_key.get_secret_value().strip()
+        if not url or not anon_key:
+            raise RuntimeError(
+                "SUPABASE_URL and SUPABASE_ANON_KEY must be configured."
+            )
+        return create_client(url, anon_key)
+
+    def _new_authed_client(
+        self, access_token: str, refresh_token: str | None
+    ) -> Client:
+        client = self._new_client()
+        client.auth.set_session(access_token, refresh_token or "")
+        return client
+
+    def sign_up(self, *, email: str, password: str) -> dict[str, Any]:
+        client = self._new_client()
+        response = client.auth.sign_up({"email": email, "password": password})
+        user = getattr(response, "user", None)
+        if user is None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Supabase signup did not return a user",
+            )
+        return {
+            "user_id": str(user.id),
+            "email": getattr(user, "email", email) or email,
+        }
+
+    def sign_in_with_password(self, *, email: str, password: str) -> dict[str, Any]:
+        client = self._new_client()
+        response = client.auth.sign_in_with_password(
+            {"email": email, "password": password}
+        )
+        session = getattr(response, "session", None)
+        user = getattr(response, "user", None)
+        if session is None:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Invalid email or password",
+            )
+        raw_factors = getattr(user, "factors", None) or []
+        factors: list[dict[str, Any]] = []
+        for factor in raw_factors:
+            if isinstance(factor, dict):
+                factors.append(factor)
+            else:
+                factors.append(
+                    {
+                        "id": getattr(factor, "id", ""),
+                        "friendly_name": getattr(factor, "friendly_name", None),
+                        "factor_type": getattr(factor, "factor_type", "totp"),
+                        "status": getattr(factor, "status", "unverified"),
+                    }
+                )
+        verified_factors = [f for f in factors if f.get("status") == "verified"]
+        aal = getattr(session, "aal", None)
+        if not aal:
+            try:
+                decoded = jwt.decode(
+                    session.access_token,
+                    options={"verify_signature": False},
+                )
+                aal = str(decoded.get("aal", "aal1"))
+            except Exception:
+                aal = "aal1"
+        return {
+            "access_token": session.access_token,
+            "refresh_token": session.refresh_token or "",
+            "aal": aal,
+            "mfa_enrolled": bool(verified_factors),
+            "factors": factors,
+        }
+
+    def mfa_enroll(
+        self,
+        *,
+        access_token: str,
+        refresh_token: str | None,
+        friendly_name: str,
+    ) -> dict[str, Any]:
+        client = self._new_authed_client(access_token, refresh_token)
+        response = client.auth.mfa.enroll(
+            {"factor_type": "totp", "friendly_name": friendly_name}
+        )
+        totp = getattr(response, "totp", None)
+        return {
+            "factor_id": str(getattr(response, "id", "")),
+            "qr_code": str(getattr(totp, "qr_code", "")),
+            "secret": str(getattr(totp, "secret", "")),
+            "uri": str(getattr(totp, "uri", "")),
+        }
+
+    def mfa_challenge(
+        self,
+        *,
+        access_token: str,
+        refresh_token: str | None,
+        factor_id: str,
+    ) -> dict[str, Any]:
+        client = self._new_authed_client(access_token, refresh_token)
+        response = client.auth.mfa.challenge({"factor_id": factor_id})
+        return {
+            "challenge_id": str(getattr(response, "id", "")),
+            "expires_at": getattr(response, "expires_at", None),
+        }
+
+    def mfa_verify(
+        self,
+        *,
+        access_token: str,
+        refresh_token: str | None,
+        factor_id: str,
+        challenge_id: str,
+        code: str,
+    ) -> dict[str, Any]:
+        client = self._new_authed_client(access_token, refresh_token)
+        response = client.auth.mfa.verify(
+            {
+                "factor_id": factor_id,
+                "challenge_id": challenge_id,
+                "code": code,
+            }
+        )
+        return {
+            "access_token": str(getattr(response, "access_token", "")),
+            "refresh_token": str(getattr(response, "refresh_token", "")),
+            "aal": "aal2",
+        }
+
+
+@dataclass(frozen=True)
+class AuthenticatedUser:
+    """Verified Supabase JWT identity."""
+
+    user_id: str
+    email: str | None
+    aal: str
+    access_token: str = ""
+
+
+def decode_supabase_jwt(token: str, settings: Settings) -> AuthenticatedUser:
+    """Validate an HS256 Supabase JWT and return the authenticated user."""
+    secret = settings.supabase_jwt_secret.get_secret_value().strip()
+    if not secret:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="JWT verification is not configured",
+        )
+    try:
+        payload = jwt.decode(
+            token,
+            secret,
+            algorithms=["HS256"],
+            audience="authenticated",
+        )
+    except jwt.PyJWTError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or expired token",
+        ) from exc
+
+    sub = payload.get("sub")
+    if not sub or not isinstance(sub, str):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Token missing subject",
+        )
+
+    return AuthenticatedUser(
+        user_id=sub,
+        email=payload.get("email"),
+        aal=str(payload.get("aal", "aal1")),
+        access_token=token,
+    )
+
+
+def _extract_bearer_token(request: Request) -> str:
+    auth_header = request.headers.get("Authorization")
+    if not auth_header:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Missing Authorization header",
+        )
+    parts = auth_header.split(" ", 1)
+    if len(parts) != 2 or parts[0].lower() != "bearer" or not parts[1].strip():
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid Authorization header format",
+        )
+    return parts[1].strip()
+
+
+def get_current_user_any_aal(request: Request) -> AuthenticatedUser:
+    """FastAPI dependency validating a Supabase JWT at any AAL (aal1 or aal2)."""
+    token = _extract_bearer_token(request)
+    return decode_supabase_jwt(token, request.app.state.settings)
+
+
+def get_current_user(
+    user: AuthenticatedUser = Depends(get_current_user_any_aal),
+) -> AuthenticatedUser:
+    """FastAPI dependency requiring an AAL2 (2FA TOTP verified) Supabase JWT."""
+    if user.aal != "aal2":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="2FA TOTP verification (AAL2) required",
+        )
+    return user
+
+
+def authenticate_api_key(request: Request) -> dict[str, Any]:
+    """FastAPI dependency authenticating a personal gateway Bearer API key."""
+    raw_key = _extract_bearer_token(request)
+    key_hash = hash_token(raw_key)
+    record = request.app.state.store.get_active_api_key_by_hash(key_hash)
+    if record is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or revoked API key",
+        )
+    return record
