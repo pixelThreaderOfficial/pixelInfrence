@@ -4,9 +4,12 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 import logging
+from pathlib import Path
 from typing import Any, Callable, Literal
 
 from fastapi import Depends, FastAPI, Header, HTTPException, status
+from fastapi.responses import FileResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
 from langchain_core.language_models.chat_models import BaseChatModel
 from pydantic import BaseModel
 
@@ -55,6 +58,7 @@ from gateway.schemas import (
 from gateway.store import GatewayStore, SupabaseGatewayStore
 
 logger = logging.getLogger("gateway.main")
+STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 
 class ProviderHealth(BaseModel):
@@ -86,6 +90,12 @@ def create_app(
     resolved_email: EmailSender = email_sender or ResendEmailSender(resolved_settings)
 
     application = FastAPI(title="LLM Inference Gateway", version="0.1.0")
+    if STATIC_DIR.is_dir():
+        application.mount(
+            "/static",
+            StaticFiles(directory=str(STATIC_DIR)),
+            name="static",
+        )
     application.state.settings = resolved_settings
     application.state.store = resolved_store
     application.state.auth_service = resolved_auth
@@ -116,6 +126,25 @@ def create_app(
     application.state.router = router
 
     logger.info("Gateway initialized: %s", resolved_settings.safe_summary())
+
+    @application.get("/", include_in_schema=False)
+    def root_redirect() -> RedirectResponse:
+        return RedirectResponse(
+            url="/login",
+            status_code=status.HTTP_307_TEMPORARY_REDIRECT,
+        )
+
+    @application.get("/signup", include_in_schema=False)
+    def signup_page() -> FileResponse:
+        return FileResponse(STATIC_DIR / "signup.html")
+
+    @application.get("/login", include_in_schema=False)
+    def login_page() -> FileResponse:
+        return FileResponse(STATIC_DIR / "login.html")
+
+    @application.get("/dashboard", include_in_schema=False)
+    def dashboard_page() -> FileResponse:
+        return FileResponse(STATIC_DIR / "dashboard.html")
 
     @application.get("/health", response_model=HealthResponse)
     def health() -> HealthResponse:

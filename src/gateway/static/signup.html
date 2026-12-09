@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Sign Up — LLM Inference Gateway</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <main class="page-center">
+    <section class="auth-card">
+      <h1>Create Account</h1>
+      <p class="subtitle">Accept your gateway invite to register your account.</p>
+
+      <form id="signup-form">
+        <div class="form-group">
+          <label for="token">Invite Token</label>
+          <input id="token" name="token" type="text" required autocomplete="off" placeholder="Paste your invite token">
+        </div>
+
+        <div class="form-group">
+          <label for="email">Invited Email</label>
+          <input id="email" name="email" type="email" required autocomplete="email" placeholder="you@example.com">
+        </div>
+
+        <div class="form-group">
+          <label for="password">Password (min 8 characters)</label>
+          <input id="password" name="password" type="password" required minlength="8" autocomplete="new-password" placeholder="••••••••">
+        </div>
+
+        <button id="signup-submit" type="submit" class="btn btn-primary btn-block">Accept Invite &amp; Sign Up</button>
+      </form>
+
+      <div id="signup-status" class="alert hidden" role="status"></div>
+
+      <div id="signup-next" class="alert alert-success hidden">
+        Account created. <a href="/login">Continue to Sign In</a> to enroll 2FA TOTP and access your dashboard.
+      </div>
+
+      <p class="footer-link">
+        Already registered? <a href="/login">Sign in</a>
+      </p>
+    </section>
+  </main>
+
+  <script src="/static/app.js"></script>
+  <script>
+    (function () {
+      "use strict";
+
+      const form = document.getElementById("signup-form");
+      const tokenInput = document.getElementById("token");
+      const emailInput = document.getElementById("email");
+      const passwordInput = document.getElementById("password");
+      const submitBtn = document.getElementById("signup-submit");
+      const statusEl = document.getElementById("signup-status");
+      const nextEl = document.getElementById("signup-next");
+
+      const params = new URLSearchParams(window.location.search);
+      const urlToken = params.get("token");
+      if (urlToken) {
+        tokenInput.value = urlToken;
+        window.history.replaceState({}, document.title, window.location.pathname);
+      }
+
+      form.addEventListener("submit", async function (event) {
+        event.preventDefault();
+        window.GatewayUI.setStatus(statusEl, "", "info");
+        nextEl.classList.add("hidden");
+        submitBtn.disabled = true;
+
+        try {
+          await window.GatewayUI.apiFetch("/auth/signup", {
+            method: "POST",
+            auth: false,
+            redirectOnAuthError: false,
+            body: {
+              token: tokenInput.value.trim(),
+              email: emailInput.value.trim(),
+              password: passwordInput.value,
+            },
+          });
+          form.reset();
+          nextEl.classList.remove("hidden");
+        } catch (err) {
+          window.GatewayUI.setStatus(statusEl, err.message || "Signup failed", "error");
+        } finally {
+          submitBtn.disabled = false;
+        }
+      });
+    })();
+  </script>
+</body>
+</html>
