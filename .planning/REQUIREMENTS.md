@@ -1,0 +1,85 @@
+# Requirements: LLM Inference Gateway
+
+**Defined:** 2026-12-09
+**Core Value:** Reliable, zero-downtime LLM completions across Groq, Gemini, and NVIDIA Nemotron by automatically rotating API keys and falling back when quotas or rate limits are hit, behind invite-only authentication.
+
+## v1 Requirements
+
+Requirements for initial release. Each maps to roadmap phases.
+
+### Core Project & Configuration
+
+- [ ] **CORE-01**: Project is initialized as a `uv`-managed Python project with FastAPI, LangChain, LangGraph, Supabase, and Resend dependencies
+- [ ] **CORE-02**: Environment configuration loads multiple API keys per provider (`GROQ_API_KEYS`, `GEMINI_API_KEYS`, `NVIDIA_API_KEYS`), Supabase credentials, Resend API key, and admin secret from `.env`
+- [ ] **CORE-03**: Service exposes a `/health` endpoint reporting service status and active/cooldown key counts per provider
+
+### LLM Routing & Fallback (LangChain / LangGraph)
+
+- [ ] **ROUT-01**: LangChain chat models are configured exclusively for Groq, Google Gemini, and NVIDIA Nemotron (no manual provider HTTP clients)
+- [ ] **ROUT-02**: LangGraph state machine orchestrates round-robin load balancing across providers and keys by default when no provider is specified
+- [ ] **ROUT-03**: Client can optionally specify a target provider (`groq`, `gemini`, `nvidia`) and/or model per request to override default provider rotation
+- [ ] **ROUT-04**: When an upstream key returns a 429 / quota / rate-limit error, the graph marks that key in temporary cooldown and automatically retries with the next available key/provider
+- [ ] **ROUT-05**: Non-streaming completion endpoint (`POST /v1/chat/completions`) accepts `messages`, `max_tokens`, `temperature`, and optional `provider`/`model`, returning a complete JSON response
+
+### Authentication, Invites & API Keys
+
+- [ ] **AUTH-01**: Admin endpoint (`POST /admin/invite`) protected by admin secret generates a single-use signup link and emails it to the invited user via Resend
+- [ ] **AUTH-02**: Supabase Auth manages user signup, login, and JWT session issuance with 2FA TOTP enrollment and verification required
+- [ ] **AUTH-03**: Authenticated users can create, list, and revoke personal gateway API keys stored as secure hashes in Supabase Postgres
+- [ ] **AUTH-04**: Completion endpoint (`POST /v1/chat/completions`) authenticates incoming requests via `Authorization: Bearer <user_api_key>` against Supabase Postgres and logs request usage
+
+### Static Web UI (FastAPI)
+
+- [ ] **UI-01**: FastAPI serves static HTML/JS pages for invite-based signup (`/signup`) and login with 2FA TOTP (`/login`)
+- [ ] **UI-02**: FastAPI serves an authenticated dashboard page (`/dashboard`) where users can enroll/verify 2FA TOTP and create/manage their personal API keys
+
+### Containerization & VPS Deployment
+
+- [ ] **DEPL-01**: Single-container `Dockerfile` using `uv` packages the entire FastAPI app and static UI into one runnable image
+- [ ] **DEPL-02**: `.env.example` and README document all required environment variables, Supabase schema/SQL setup, and VPS Docker run instructions
+
+## v2 Requirements
+
+Deferred to future release. Tracked but not in current roadmap.
+
+- **STRM-01**: Server-Sent Events (SSE) streaming support (`stream=true`) on `/v1/chat/completions`
+- **RATE-01**: Per-user token/request quota limits configurable from the dashboard
+
+## Out of Scope
+
+| Feature | Reason |
+|---------|--------|
+| Additional LLM providers (OpenAI, Anthropic, etc.) | Explicitly scoped to Groq, Gemini, and NVIDIA Nemotron only |
+| Manual HTTP/REST provider clients | Owner requires LangChain and LangGraph only |
+| Public open registration | Invite-only for owner and up to ~5 friends |
+| Multi-container orchestration | Owner requires the entire app in a single Docker container |
+
+## Traceability
+
+| Requirement | Phase | Status |
+|-------------|-------|--------|
+| CORE-01 | Phase 1 | Pending |
+| CORE-02 | Phase 1 | Pending |
+| CORE-03 | Phase 1 | Pending |
+| ROUT-01 | Phase 2 | Pending |
+| ROUT-02 | Phase 2 | Pending |
+| ROUT-03 | Phase 2 | Pending |
+| ROUT-04 | Phase 2 | Pending |
+| ROUT-05 | Phase 2 | Pending |
+| AUTH-01 | Phase 3 | Pending |
+| AUTH-02 | Phase 3 | Pending |
+| AUTH-03 | Phase 3 | Pending |
+| AUTH-04 | Phase 3 | Pending |
+| UI-01 | Phase 4 | Pending |
+| UI-02 | Phase 4 | Pending |
+| DEPL-01 | Phase 5 | Pending |
+| DEPL-02 | Phase 5 | Pending |
+
+**Coverage:**
+- v1 requirements: 16 total
+- Mapped to phases: 16
+- Unmapped: 0 ✓
+
+---
+*Requirements defined: 2026-12-09*
+*Last updated: 2026-12-09 after initialization*

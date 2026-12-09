@@ -1,0 +1,16 @@
+{
+  "mode": "yolo",
+  "granularity": "standard",
+  "parallelization": true,
+  "commit_docs": true,
+  "model_profile": "balanced",
+  "workflow": {
+    "research": false,
+    "plan_check": true,
+    "verifier": true,
+    "agent_hint_routing": true
+  },
+  "plan_review": {
+    "source_grounding": true
+  }
+}
