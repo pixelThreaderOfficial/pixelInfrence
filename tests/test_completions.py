@@ -11,8 +11,28 @@ import httpx
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 import pytest
 
+from gateway.auth import hash_token
 from gateway.config import Settings
 from gateway.main import create_app
+from gateway.store import InMemoryGatewayStore
+
+TEST_API_KEY = "gw_test_key_for_completions_12345"
+TEST_USER_ID = "user-completions-1"
+
+
+def _seed_store(raw_key: str = TEST_API_KEY) -> tuple[InMemoryGatewayStore, dict[str, Any]]:
+    store = InMemoryGatewayStore()
+    record = store.create_api_key(
+        user_id=TEST_USER_ID,
+        name="Test Completion Key",
+        key_prefix=raw_key[:10],
+        key_hash=hash_token(raw_key),
+    )
+    return store, record
+
+
+def _auth_headers(raw_key: str = TEST_API_KEY) -> dict[str, str]:
+    return {"Authorization": f"Bearer {raw_key}"}
 
 
 class FakeClock:
@@ -76,11 +96,13 @@ def test_completions_forwards_parameters_and_returns_openai_schema(
         llm.ainvoke = AsyncMock(side_effect=_ainvoke)
         return llm
 
-    app = create_app(settings=settings, model_factory=model_factory)
+    store, _ = _seed_store()
+    app = create_app(settings=settings, model_factory=model_factory, store=store)
     client = TestClient(app)
 
     response = client.post(
         "/v1/chat/completions",
+        headers=_auth_headers(),
         json={
             "provider": "gemini",
             "model": "gemini-2.5-pro",
@@ -142,12 +164,16 @@ def test_completions_429_updates_live_health_and_recovers_after_cooldown(
             llm.ainvoke = AsyncMock(return_value=AIMessage(content=f"ok-{secret}"))
         return llm
 
-    app = create_app(settings=settings, model_factory=model_factory, clock=clock)
+    store, _ = _seed_store()
+    app = create_app(
+        settings=settings, model_factory=model_factory, clock=clock, store=store
+    )
     client = TestClient(app)
 
     # First call hits groq key 0 (429) and falls back to gemini
     res = client.post(
         "/v1/chat/completions",
+        headers=_auth_headers(),
         json={"messages": [{"role": "user", "content": "ping"}]},
     )
     assert res.status_code == 200
@@ -169,11 +195,13 @@ def test_completions_returns_503_with_retry_after_when_exhausted(
     settings = _configure_env(
         monkeypatch, groq="", gemini="", nvidia="", cooldown=42
     )
-    app = create_app(settings=settings)
+    store, _ = _seed_store()
+    app = create_app(settings=settings, store=store)
     client = TestClient(app)
 
     res = client.post(
         "/v1/chat/completions",
+        headers=_auth_headers(),
         json={"messages": [{"role": "user", "content": "hello"}]},
     )
     assert res.status_code == 503
@@ -185,16 +213,22 @@ def test_completions_validation_and_streaming_rejection(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     settings = _configure_env(monkeypatch)
-    app = create_app(settings=settings)
+    store, _ = _seed_store()
+    app = create_app(settings=settings, store=store)
     client = TestClient(app)
 
     # Empty messages -> 422
-    res_empty = client.post("/v1/chat/completions", json={"messages": []})
+    res_empty = client.post(
+        "/v1/chat/completions",
+        headers=_auth_headers(),
+        json={"messages": []},
+    )
     assert res_empty.status_code == 422
 
     # Invalid provider -> 422
     res_bad_provider = client.post(
         "/v1/chat/completions",
+        headers=_auth_headers(),
         json={
             "provider": "openai",
             "messages": [{"role": "user", "content": "hi"}],
@@ -205,6 +239,7 @@ def test_completions_validation_and_streaming_rejection(
     # stream=true -> 400
     res_stream = client.post(
         "/v1/chat/completions",
+        headers=_auth_headers(),
         json={
             "stream": True,
             "messages": [{"role": "user", "content": "hi"}],
@@ -229,7 +264,8 @@ async def test_completions_never_leaks_secrets_on_upstream_errors(
         )
         return llm
 
-    app = create_app(settings=settings, model_factory=model_factory)
+    store, _ = _seed_store()
+    app = create_app(settings=settings, model_factory=model_factory, store=store)
     transport = httpx.ASGITransport(app=app)
 
     with caplog.at_level(logging.WARNING, logger="gateway"):
@@ -238,6 +274,7 @@ async def test_completions_never_leaks_secrets_on_upstream_errors(
         ) as async_client:
             res = await async_client.post(
                 "/v1/chat/completions",
+                headers=_auth_headers(),
                 json={"messages": [{"role": "user", "content": "boom"}]},
             )
 
@@ -245,3 +282,124 @@ async def test_completions_never_leaks_secrets_on_upstream_errors(
     assert secret not in res.text
     assert "[REDACTED]" in res.text
     assert secret not in caplog.text
+
+
+def test_completions_rejects_missing_malformed_unknown_or_revoked_api_key(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    settings = _configure_env(monkeypatch)
+    store, record = _seed_store()
+    app = create_app(settings=settings, store=store)
+    client = TestClient(app)
+    payload = {"messages": [{"role": "user", "content": "hi"}]}
+
+    assert client.post("/v1/chat/completions", json=payload).status_code == 401
+    assert (
+        client.post(
+            "/v1/chat/completions",
+            headers={"Authorization": "Basic abc123"},
+            json=payload,
+        ).status_code
+        == 401
+    )
+    assert (
+        client.post(
+            "/v1/chat/completions",
+            headers=_auth_headers("gw_unknown_key"),
+            json=payload,
+        ).status_code
+        == 401
+    )
+
+    store.revoke_api_key(
+        user_id=TEST_USER_ID,
+        key_id=record["id"],
+        revoked_at="2026-12-09T00:00:00+00:00",
+    )
+    assert (
+        client.post(
+            "/v1/chat/completions",
+            headers=_auth_headers(),
+            json=payload,
+        ).status_code
+        == 401
+    )
+
+
+def test_completions_updates_last_used_at_and_logs_usage(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    settings = _configure_env(monkeypatch)
+    store, record = _seed_store()
+
+    def model_factory(**kwargs: Any) -> MagicMock:
+        llm = MagicMock()
+        llm.ainvoke = AsyncMock(
+            return_value=AIMessage(
+                content="Tracked response",
+                usage_metadata={
+                    "input_tokens": 10,
+                    "output_tokens": 4,
+                    "total_tokens": 14,
+                },
+            )
+        )
+        return llm
+
+    app = create_app(settings=settings, model_factory=model_factory, store=store)
+    client = TestClient(app)
+
+    assert store.api_keys[record["id"]]["last_used_at"] is None
+    res = client.post(
+        "/v1/chat/completions",
+        headers=_auth_headers(),
+        json={
+            "provider": "groq",
+            "model": "llama-3.3-70b-versatile",
+            "messages": [{"role": "user", "content": "hello"}],
+        },
+    )
+    assert res.status_code == 200
+    assert store.api_keys[record["id"]]["last_used_at"] is not None
+    assert len(store.usage_logs) == 1
+    log_entry = store.usage_logs[0]
+    assert log_entry["user_id"] == TEST_USER_ID
+    assert log_entry["api_key_id"] == record["id"]
+    assert log_entry["provider"] == "groq"
+    assert log_entry["model"] == "llama-3.3-70b-versatile"
+    assert log_entry["prompt_tokens"] == 10
+    assert log_entry["completion_tokens"] == 4
+    assert log_entry["total_tokens"] == 14
+    assert log_entry["status_code"] == 200
+
+
+def test_completions_succeeds_when_usage_logging_fails_transiently(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    settings = _configure_env(monkeypatch)
+    store, _ = _seed_store()
+
+    def failing_log_usage(**kwargs: Any) -> None:
+        raise RuntimeError("Transient Postgres timeout")
+
+    monkeypatch.setattr(store, "log_usage", failing_log_usage)
+
+    def model_factory(**kwargs: Any) -> MagicMock:
+        llm = MagicMock()
+        llm.ainvoke = AsyncMock(return_value=AIMessage(content="Still succeeds"))
+        return llm
+
+    app = create_app(settings=settings, model_factory=model_factory, store=store)
+    client = TestClient(app)
+
+    with caplog.at_level(logging.WARNING, logger="gateway"):
+        res = client.post(
+            "/v1/chat/completions",
+            headers=_auth_headers(),
+            json={"messages": [{"role": "user", "content": "hello"}]},
+        )
+
+    assert res.status_code == 200
+    assert res.json()["choices"][0]["message"]["content"] == "Still succeeds"
+    assert "Failed to log usage" in caplog.text
