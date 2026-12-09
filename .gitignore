@@ -1,0 +1,13 @@
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# Python & uv virtual environments
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+dist/
+build/

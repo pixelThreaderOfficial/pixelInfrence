@@ -1,8 +1,63 @@
-"""Application configuration loader."""
+"""Application configuration loader with multi-key parsing and secret redaction."""
+
+from __future__ import annotations
 
 from functools import lru_cache
+import os
+import re
+from typing import Annotated, Any
 
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import Field, SecretStr, model_validator
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+
+_PROVIDER_FIELDS: tuple[tuple[str, str, str], ...] = (
+    ("groq", "groq_api_keys", "GROQ_API_KEY_"),
+    ("gemini", "gemini_api_keys", "GEMINI_API_KEY_"),
+    ("nvidia", "nvidia_api_keys", "NVIDIA_API_KEY_"),
+)
+
+
+def _extract_raw_keys(value: Any) -> list[str]:
+    """Normalize a comma-separated string or sequence into raw key strings."""
+    if value is None:
+        return []
+    if isinstance(value, str):
+        return [part.strip() for part in value.split(",") if part.strip()]
+    if isinstance(value, (list, tuple, set)):
+        extracted: list[str] = []
+        for item in value:
+            if isinstance(item, SecretStr):
+                raw = item.get_secret_value().strip()
+            else:
+                raw = str(item).strip()
+            if raw:
+                extracted.append(raw)
+        return extracted
+    return []
+
+
+def _collect_indexed_env_keys(prefix: str) -> list[str]:
+    """Collect indexed environment variables (e.g. GROQ_API_KEY_1..N) in numeric order."""
+    pattern = re.compile(rf"^{re.escape(prefix)}(\d+)$")
+    matches: list[tuple[int, str]] = []
+    for env_name, env_value in os.environ.items():
+        match = pattern.match(env_name)
+        if match and env_value.strip():
+            matches.append((int(match.group(1)), env_value.strip()))
+    matches.sort(key=lambda pair: pair[0])
+    return [val for _, val in matches]
+
+
+def _deduplicate_secret_keys(raw_keys: list[str]) -> list[SecretStr]:
+    """Trim, deduplicate preserving order, and wrap keys in SecretStr."""
+    seen: set[str] = set()
+    result: list[SecretStr] = []
+    for key in raw_keys:
+        cleaned = key.strip()
+        if cleaned and cleaned not in seen:
+            seen.add(cleaned)
+            result.append(SecretStr(cleaned))
+    return result
 
 
 class Settings(BaseSettings):
@@ -14,8 +69,102 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
+    groq_api_keys: Annotated[list[SecretStr], NoDecode] = Field(default_factory=list)
+    gemini_api_keys: Annotated[list[SecretStr], NoDecode] = Field(default_factory=list)
+    nvidia_api_keys: Annotated[list[SecretStr], NoDecode] = Field(default_factory=list)
+
+    supabase_url: str = ""
+    supabase_anon_key: SecretStr = Field(default_factory=lambda: SecretStr(""))
+    supabase_service_role_key: SecretStr = Field(default_factory=lambda: SecretStr(""))
+    supabase_jwt_secret: SecretStr = Field(default_factory=lambda: SecretStr(""))
+
+    resend_api_key: SecretStr = Field(default_factory=lambda: SecretStr(""))
+    resend_from_email: str = ""
+
+    admin_secret: SecretStr = Field(default_factory=lambda: SecretStr(""))
+    key_cooldown_seconds: int = Field(default=60, ge=1)
+
     app_env: str = "development"
     log_level: str = "INFO"
+
+    @model_validator(mode="before")
+    @classmethod
+    def _merge_provider_keys(cls, data: Any) -> Any:
+        """Merge comma-separated and indexed provider API keys without duplicates."""
+        if not isinstance(data, dict):
+            return data
+
+        updated = dict(data)
+        for _, field_name, indexed_prefix in _PROVIDER_FIELDS:
+            raw_primary = updated.get(field_name)
+            combined = _extract_raw_keys(raw_primary)
+            combined.extend(_collect_indexed_env_keys(indexed_prefix))
+            updated[field_name] = _deduplicate_secret_keys(combined)
+        return updated
+
+    def provider_key_counts(self) -> dict[str, int]:
+        """Return configured key counts per provider."""
+        return {
+            "groq": len(self.groq_api_keys),
+            "gemini": len(self.gemini_api_keys),
+            "nvidia": len(self.nvidia_api_keys),
+        }
+
+    def safe_summary(self) -> dict[str, Any]:
+        """Return non-sensitive configuration summary safe for logs and diagnostics."""
+        return {
+            "app_env": self.app_env,
+            "log_level": self.log_level,
+            "key_cooldown_seconds": self.key_cooldown_seconds,
+            "providers": self.provider_key_counts(),
+            "supabase_configured": bool(self.supabase_url),
+            "resend_configured": bool(self.resend_api_key.get_secret_value()),
+            "admin_configured": bool(self.admin_secret.get_secret_value()),
+        }
+
+    def all_secret_values(self) -> list[str]:
+        """Return all non-empty raw secret strings for redaction."""
+        secrets: list[str] = []
+        for _, field_name, _ in _PROVIDER_FIELDS:
+            for item in getattr(self, field_name):
+                val = item.get_secret_value()
+                if val:
+                    secrets.append(val)
+
+        for secret_field in (
+            self.supabase_anon_key,
+            self.supabase_service_role_key,
+            self.supabase_jwt_secret,
+            self.resend_api_key,
+            self.admin_secret,
+        ):
+            val = secret_field.get_secret_value()
+            if val:
+                secrets.append(val)
+
+        # Sort longest-first so partial substrings don't leave fragments behind
+        secrets.sort(key=len, reverse=True)
+        return secrets
+
+    def __repr__(self) -> str:
+        return (
+            f"Settings(app_env={self.app_env!r}, "
+            f"providers={self.provider_key_counts()}, "
+            f"key_cooldown_seconds={self.key_cooldown_seconds})"
+        )
+
+    def __str__(self) -> str:
+        return self.__repr__()
+
+
+def redact_text(text: str, settings: Settings | None = None) -> str:
+    """Replace any configured raw secret substrings in text with [REDACTED]."""
+    if not text or settings is None:
+        return text
+    redacted = text
+    for secret in settings.all_secret_values():
+        redacted = redacted.replace(secret, "[REDACTED]")
+    return redacted
 
 
 @lru_cache(maxsize=1)
