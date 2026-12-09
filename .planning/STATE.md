@@ -2,14 +2,14 @@
 gsd_state_version: "1.0"
 current_phase: 4 — Static Web UI
 status: planning
-stopped_at: Phase 3 complete, ready to plan Phase 4
-last_updated: "2026-12-09T16:08:59.975Z"
-state_head: ea54697017a71c15dcec385bd85a7214ac83445e
+stopped_at: Completed 04-01-PLAN.md
+last_updated: "2026-12-09T16:21:56.514Z"
+state_head: 217239975f2645c0e10af4e56cb8e4c1391f78cf
 progress:
   total_phases: 5
   completed_phases: 1
-  total_plans: 3
-  completed_plans: 3
+  total_plans: 4
+  completed_plans: 4
   percent: 20
 current_phase_name: Static Web UI
 ---
@@ -43,11 +43,12 @@ current_phase_name: Static Web UI
 |------|----------|-------|-------|
 | Phase 2 P1 | 6m | 3 tasks | 7 files |
 | Phase 03 P01 | 6m | 3 tasks | 9 files |
+| Phase 04 P01 | 3m | 3 tasks | 7 files |
 
 ## Session
 
-**Last session:** 2026-12-09T16:07:26.395Z
-**Stopped at:** Phase 3 complete, ready to plan Phase 4
+**Last session:** 2026-12-09T16:21:56.435Z
+**Stopped at:** Completed 04-01-PLAN.md
 **Resume file:** None
 
 ## Decisions
@@ -55,3 +56,4 @@ current_phase_name: Static Web UI
 - [Phase 03]: Lazy Supabase client initialization in SupabaseGatewayStore and SupabaseAuthService so create_app(Settings(_env_file=None)) succeeds without live credentials
 - [Phase 03]: Ephemeral per-call Supabase client with set_session() for auth.mfa.{enroll,challenge,verify} to avoid shared mutable session state
 - [Phase 03]: Resilient try/except around touch_api_key_last_used and log_usage so transient Postgres errors never fail a 200 completion
+- [Phase 04]: Store AAL2 JWT and refresh tokens in sessionStorage rather than localStorage; render dynamic DOM via textContent and DOMParser for QR SVG

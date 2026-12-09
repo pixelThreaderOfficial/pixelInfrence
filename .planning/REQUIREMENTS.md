@@ -30,8 +30,8 @@ Requirements for initial release. Each maps to roadmap phases.
 
 ### Static Web UI (FastAPI)
 
-- [ ] **UI-01**: FastAPI serves static HTML/JS pages for invite-based signup (`/signup`) and login with 2FA TOTP (`/login`)
-- [ ] **UI-02**: FastAPI serves an authenticated dashboard page (`/dashboard`) where users can enroll/verify 2FA TOTP and create/manage their personal API keys
+- [x] **UI-01**: FastAPI serves static HTML/JS pages for invite-based signup (`/signup`) and login with 2FA TOTP (`/login`)
+- [x] **UI-02**: FastAPI serves an authenticated dashboard page (`/dashboard`) where users can enroll/verify 2FA TOTP and create/manage their personal API keys
 
 ### Containerization & VPS Deployment
 
@@ -70,8 +70,8 @@ Deferred to future release. Tracked but not in current roadmap.
 | AUTH-02 | Phase 3 | Complete |
 | AUTH-03 | Phase 3 | Complete |
 | AUTH-04 | Phase 3 | Complete |
-| UI-01 | Phase 4 | Pending |
-| UI-02 | Phase 4 | Pending |
+| UI-01 | Phase 4 | Complete |
+| UI-02 | Phase 4 | Complete |
 | DEPL-01 | Phase 5 | Pending |
 | DEPL-02 | Phase 5 | Pending |
 
