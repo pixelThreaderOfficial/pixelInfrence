@@ -23,6 +23,7 @@ from gateway.auth import (
     AuthenticatedUser,
     EmailSender,
     ResendEmailSender,
+    SlidingWindowRateLimiter,
     SupabaseAuthService,
     authenticate_api_key,
     generate_gateway_api_key,
@@ -337,9 +338,33 @@ def create_app(
         CORSMiddleware,
         allow_origins=resolved_settings.resolved_allowed_origins(),
         allow_credentials=True,
-        allow_methods=["*"],
-        allow_headers=["*"],
+        allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
+        allow_headers=[
+            "Authorization",
+            "Content-Type",
+            "X-Admin-Secret",
+            "X-Refresh-Token",
+            "X-Request-ID",
+        ],
     )
+    auth_rate_limiter = SlidingWindowRateLimiter()
+
+    def _client_ip(request: Request) -> str:
+        forwarded = request.headers.get("X-Forwarded-For", "").split(",")[0].strip()
+        if forwarded:
+            return forwarded
+        return request.client.host if request.client else "unknown"
+
+    def _enforce_rate_limit(
+        request: Request, *, scope: str, key_suffix: str = "", limit: int, window_seconds: float
+    ) -> None:
+        rate_key = f"{scope}:{_client_ip(request)}:{key_suffix}"
+        if not auth_rate_limiter.check(rate_key, limit=limit, window_seconds=window_seconds):
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="Too many requests, please try again later",
+                headers={"Retry-After": str(int(window_seconds))},
+            )
     if STATIC_DIR.is_dir():
         application.mount(
             "/static",
@@ -404,6 +429,15 @@ def create_app(
             response = await call_next(request)
             duration_ms = (time.perf_counter() - started) * 1000.0
             response.headers["X-Request-ID"] = rid
+            response.headers.setdefault("X-Content-Type-Options", "nosniff")
+            response.headers.setdefault("X-Frame-Options", "DENY")
+            response.headers.setdefault("Referrer-Policy", "no-referrer")
+            response.headers.setdefault(
+                "Content-Security-Policy",
+                "default-src 'self'; script-src 'self' 'unsafe-inline'; "
+                "style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
+                "connect-src 'self'; frame-ancestors 'none'",
+            )
             if response.status_code >= 500:
                 logger.error(
                     "%s %s -> %d (%.1fms)",
@@ -630,7 +664,8 @@ def create_app(
         )
 
     @application.post("/auth/signup", response_model=SignupResponse)
-    def auth_signup(request: SignupRequest) -> SignupResponse:
+    def auth_signup(request: SignupRequest, http_request: Request) -> SignupResponse:
+        _enforce_rate_limit(http_request, scope="signup", limit=10, window_seconds=900)
         normalized_email = request.email.strip().lower()
         token_hash = hash_token(request.token)
         invite = resolved_store.get_invite_by_token_hash(token_hash)
@@ -659,10 +694,6 @@ def create_app(
                 detail="Invite email does not match",
             )
 
-        user_info = resolved_auth.sign_up(
-            email=normalized_email,
-            password=request.password,
-        )
         consumed = resolved_store.mark_invite_used(
             invite["id"],
             datetime.now(timezone.utc).isoformat(),
@@ -672,6 +703,10 @@ def create_app(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Invite token has already been used",
             )
+        user_info = resolved_auth.sign_up(
+            email=normalized_email,
+            password=request.password,
+        )
 
         return SignupResponse(
             user_id=user_info["user_id"],
@@ -680,7 +715,8 @@ def create_app(
         )
 
     @application.post("/auth/login", response_model=LoginResponse)
-    def auth_login(request: LoginRequest) -> LoginResponse:
+    def auth_login(request: LoginRequest, http_request: Request) -> LoginResponse:
+        _enforce_rate_limit(http_request, scope="login", limit=20, window_seconds=60)
         result = resolved_auth.sign_in_with_password(
             email=request.email.strip().lower(),
             password=request.password,
@@ -688,8 +724,17 @@ def create_app(
         return LoginResponse(**result)
 
     @application.post("/auth/forgot-password", response_model=ForgotPasswordResponse)
-    def auth_forgot_password(request: ForgotPasswordRequest) -> ForgotPasswordResponse:
+    def auth_forgot_password(
+        request: ForgotPasswordRequest, http_request: Request
+    ) -> ForgotPasswordResponse:
         normalized_email = request.email.strip().lower()
+        _enforce_rate_limit(
+            http_request,
+            scope="forgot_password",
+            key_suffix=normalized_email,
+            limit=5,
+            window_seconds=900,
+        )
         user_id = resolved_auth.find_user_id_by_email(email=normalized_email)
         if user_id:
             raw_token = generate_invite_token()
@@ -715,7 +760,12 @@ def create_app(
         return ForgotPasswordResponse()
 
     @application.post("/auth/reset-password", response_model=ResetPasswordResponse)
-    def auth_reset_password(request: ResetPasswordRequest) -> ResetPasswordResponse:
+    def auth_reset_password(
+        request: ResetPasswordRequest, http_request: Request
+    ) -> ResetPasswordResponse:
+        _enforce_rate_limit(
+            http_request, scope="reset_password", limit=10, window_seconds=900
+        )
         token_hash = hash_token(request.token.strip())
         record = resolved_store.get_password_reset_by_token_hash(token_hash)
         if record is None:

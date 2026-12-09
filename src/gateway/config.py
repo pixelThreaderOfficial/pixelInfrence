@@ -213,13 +213,20 @@ class Settings(BaseSettings):
         return self.__repr__()
 
 
+_BEARER_RE = re.compile(r"(?i)\bBearer\s+[A-Za-z0-9._~+/=-]{12,}")
+_GW_KEY_RE = re.compile(r"\bgw_[A-Za-z0-9_-]{16,}\b")
+
+
 def redact_text(text: str, settings: Settings | None = None) -> str:
-    """Replace any configured raw secret substrings in text with [REDACTED]."""
-    if not text or settings is None:
+    """Replace configured raw secrets, Bearer tokens, and gw_ keys with [REDACTED]."""
+    if not text:
         return text
     redacted = text
-    for secret in settings.all_secret_values():
-        redacted = redacted.replace(secret, "[REDACTED]")
+    if settings is not None:
+        for secret in settings.all_secret_values():
+            redacted = redacted.replace(secret, "[REDACTED]")
+    redacted = _BEARER_RE.sub("Bearer [REDACTED]", redacted)
+    redacted = _GW_KEY_RE.sub("[REDACTED]", redacted)
     return redacted
 
 

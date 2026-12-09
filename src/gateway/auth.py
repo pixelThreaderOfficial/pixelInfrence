@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+from collections import deque
 from dataclasses import dataclass
 import hashlib
 import hmac
+import html as html_lib
 import logging
 import secrets
+import threading
+import time
 from typing import Any, Protocol
 
 from fastapi import Depends, HTTPException, Request, status
@@ -76,10 +80,12 @@ class ResendEmailSender:
                 "RESEND_API_KEY and RESEND_FROM_EMAIL must be configured."
             )
         resend.api_key = api_key
+        safe_url = html_lib.escape(signup_url, quote=True)
+        safe_exp = html_lib.escape(expires_at, quote=True)
         html = (
             "<p>You have been invited to the LLM Inference Gateway.</p>"
-            f'<p><a href="{signup_url}">Click here to create your account</a></p>'
-            f"<p>This single-use link expires at {expires_at}.</p>"
+            f'<p><a href="{safe_url}">Click here to create your account</a></p>'
+            f"<p>This single-use link expires at {safe_exp}.</p>"
         )
         try:
             resend.Emails.send(
@@ -107,10 +113,12 @@ class ResendEmailSender:
                 "RESEND_API_KEY and RESEND_FROM_EMAIL must be configured."
             )
         resend.api_key = api_key
+        safe_url = html_lib.escape(reset_url, quote=True)
+        safe_exp = html_lib.escape(expires_at, quote=True)
         html = (
             "<p>A password reset was requested for your LLM Inference Gateway account.</p>"
-            f'<p><a href="{reset_url}">Click here to reset your password</a></p>'
-            f"<p>This single-use link expires at {expires_at}.</p>"
+            f'<p><a href="{safe_url}">Click here to reset your password</a></p>'
+            f"<p>This single-use link expires at {safe_exp}.</p>"
         )
         try:
             resend.Emails.send(
@@ -216,7 +224,19 @@ class SupabaseAuthService:
 
     def sign_up(self, *, email: str, password: str) -> dict[str, Any]:
         client = self._new_client()
-        response = client.auth.sign_up({"email": email, "password": password})
+        try:
+            response = client.auth.sign_up({"email": email, "password": password})
+        except HTTPException:
+            raise
+        except Exception as exc:
+            logger.warning(
+                "Supabase sign_up failed: %s",
+                redact_text(str(exc), self._settings),
+            )
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Unable to create user account",
+            ) from exc
         user = getattr(response, "user", None)
         if user is None:
             raise HTTPException(
@@ -230,9 +250,21 @@ class SupabaseAuthService:
 
     def sign_in_with_password(self, *, email: str, password: str) -> dict[str, Any]:
         client = self._new_client()
-        response = client.auth.sign_in_with_password(
-            {"email": email, "password": password}
-        )
+        try:
+            response = client.auth.sign_in_with_password(
+                {"email": email, "password": password}
+            )
+        except HTTPException:
+            raise
+        except Exception as exc:
+            logger.warning(
+                "Supabase sign_in_with_password failed: %s",
+                redact_text(str(exc), self._settings),
+            )
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Invalid email or password",
+            ) from exc
         session = getattr(response, "session", None)
         user = getattr(response, "user", None)
         if session is None:
@@ -436,3 +468,24 @@ def authenticate_api_key(request: Request) -> dict[str, Any]:
             detail="Invalid or revoked API key",
         )
     return record
+
+
+class SlidingWindowRateLimiter:
+    """Thread-safe in-memory sliding-window rate limiter."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._buckets: dict[str, deque[float]] = {}
+
+    def check(self, key: str, *, limit: int, window_seconds: float) -> bool:
+        """Return True and record hit if under limit, else False."""
+        now = time.monotonic()
+        cutoff = now - window_seconds
+        with self._lock:
+            bucket = self._buckets.setdefault(key, deque())
+            while bucket and bucket[0] <= cutoff:
+                bucket.popleft()
+            if len(bucket) >= limit:
+                return False
+            bucket.append(now)
+            return True
