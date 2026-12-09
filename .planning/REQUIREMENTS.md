@@ -38,6 +38,23 @@ Requirements for initial release. Each maps to roadmap phases.
 - [x] **DEPL-01**: Single-container `Dockerfile` using `uv` packages the entire FastAPI app and static UI into one runnable image
 - [x] **DEPL-02**: `.env.example` and README document all required environment variables, Supabase schema/SQL setup, and VPS Docker run instructions
 
+## v1.1 Requirements
+
+Requirements for v1.1 milestone (`infrence.pixelthreader.pro` domain, password reset via Resend, and `/snapshot`).
+
+### Domain & Password Reset
+
+- [ ] **DOMN-01**: `.env` / `Settings` supports `APP_DOMAIN` (e.g. `infrence.pixelthreader.pro`) and `ALLOWED_ORIGINS` CORS configuration so APIs and invite/reset URLs resolve cleanly on the production domain
+- [ ] **PASS-01**: `POST /auth/forgot-password` generates a single-use reset token stored hashed in Supabase Postgres (`password_resets`) and emails `{base_url}/reset-password?token=...` via Resend
+- [ ] **PASS-02**: `POST /auth/reset-password` validates and atomically consumes the reset token and updates the user's password in Supabase Auth
+- [ ] **PASS-03**: Static UI includes a "Forgot password?" flow on `/login` and a `/reset-password` page (`reset-password.html`) served by FastAPI
+
+### Snapshot Console
+
+- [ ] **SNAP-01**: `GET /snapshot/data` (protected by AAL2 2FA TOTP JWT) returns aggregated usage across all models/providers (requests, tokens, errors) plus recent `usage_logs` history
+- [ ] **SNAP-02**: `GET /snapshot/data` returns current cache state (key-pool slots + `DebugLogStore` buffer summary) and connected tools/MCPs/integrations
+- [ ] **SNAP-03**: FastAPI serves `/snapshot` (`snapshot.html`, linked from `/dashboard` and `/debug`) rendering model usage, history, cache, and connected tools/MCPs
+
 ## v2 Requirements
 
 Deferred to future release. Tracked but not in current roadmap.
@@ -74,11 +91,17 @@ Deferred to future release. Tracked but not in current roadmap.
 | UI-02 | Phase 4 | Complete |
 | DEPL-01 | Phase 5 | Complete |
 | DEPL-02 | Phase 5 | Complete |
+| DOMN-01 | Phase 6 | Pending |
+| PASS-01 | Phase 6 | Pending |
+| PASS-02 | Phase 6 | Pending |
+| PASS-03 | Phase 6 | Pending |
+| SNAP-01 | Phase 7 | Pending |
+| SNAP-02 | Phase 7 | Pending |
+| SNAP-03 | Phase 7 | Pending |
 
 **Coverage:**
-- v1 requirements: 16 total
-- Mapped to phases: 16
-- Unmapped: 0 ✓
+- v1 requirements: 16 total (16 complete)
+- v1.1 requirements: 7 total (7 mapped to Phases 6–7, 0 unmapped) ✓
 
 ---
 *Requirements defined: 2026-12-09*

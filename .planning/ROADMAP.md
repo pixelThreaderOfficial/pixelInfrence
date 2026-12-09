@@ -12,6 +12,8 @@
 | 3 | Supabase Auth, 2FA TOTP & Resend Invites | Implement Resend invite emails, Supabase JWT + 2FA TOTP auth, and Postgres API key management | AUTH-01, AUTH-02, AUTH-03, AUTH-04 | 4 |
 | 4 | Static Web UI | Serve FastAPI static HTML/JS pages for invite signup, 2FA login, and API key dashboard | UI-01, UI-02 | 3 |
 | 5 | Single-Container Docker & VPS Docs | Package app + static UI in one `uv`-based `Dockerfile` with `.env.example` and VPS guide | DEPL-01, DEPL-02 | 3 |
+| 6 | Custom Domain & Password Reset | Configure `APP_DOMAIN` (`infrence.pixelthreader.pro`) + CORS in `.env` and implement Resend password reset flow & UI | DOMN-01, PASS-01, PASS-02, PASS-03 | 4 |
+| 7 | `/snapshot` Usage & System Console | Build `/snapshot` page & AAL2 API for model usage totals, history, cache state, and connected tools/MCPs | SNAP-01, SNAP-02, SNAP-03 | 3 |
 
 ---
 
@@ -60,3 +62,26 @@
 
 ---
 *Roadmap created: 2026-12-09*
+---
+
+## v1.1 Milestone: Production Domain, Password Reset & `/snapshot`
+
+### Phase 6: Custom Domain & Password Reset
+**Goal:** Configure `APP_DOMAIN` (`infrence.pixelthreader.pro`) and CORS in `.env` so invite/reset URLs and API calls work on the production domain, and implement Resend-backed password reset endpoints and static UI.
+**Requirements:** DOMN-01, PASS-01, PASS-02, PASS-03
+**Success Criteria:**
+1. `Settings` loads `APP_DOMAIN` (supporting `infrence.pixelthreader.pro`) and `ALLOWED_ORIGINS`, generating `https://{APP_DOMAIN}/...` links for invites and password resets and enabling CORS for that origin.
+2. `POST /auth/forgot-password` hashes a single-use reset token into `password_resets`, emails the reset link via Resend, and returns a safe generic response.
+3. `POST /auth/reset-password` validates and atomically consumes the token and updates the user's password in Supabase Auth.
+4. `/login` includes a "Forgot password?" flow and `/reset-password` renders a working reset form.
+
+### Phase 7: `/snapshot` Usage & System Console
+**Goal:** Build an AAL2-protected `/snapshot` page and API showing aggregated usage across all models, request history, current cache/key-pool state, and connected tools/MCPs/integrations.
+**UI hint**: yes
+**Requirements:** SNAP-01, SNAP-02, SNAP-03
+**Success Criteria:**
+1. `GET /snapshot/data` (requiring Supabase JWT + 2FA TOTP `aal2`) returns per-model and per-provider usage totals (requests, prompt/completion/total tokens, errors) and recent `usage_logs` history.
+2. `GET /snapshot/data` includes current cache state (key-pool slot status + `DebugLogStore` log/error cache summary) and connected tools/MCPs/integrations.
+3. `GET /snapshot` serves a static console page (linked from `/dashboard` and `/debug`) rendering usage tables, history, cache snapshot, and connected tools/MCPs with auto-refresh.
+
+*Roadmap updated: 2026-12-09 (v1.1 milestone added)*

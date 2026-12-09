@@ -1,61 +1,24 @@
----
-gsd_state_version: "1.0"
-current_phase: 5
-status: completed
-stopped_at: Phase 5 complete — all phases complete
-last_updated: "2026-12-09T16:50:12.131Z"
-state_head: b527aff1e81b2260233f932bc01a398bd4c13c84
-progress:
-  total_phases: 5
-  completed_phases: 2
-  total_plans: 5
-  completed_plans: 5
-  percent: 40
-current_phase_name: Single-Container Docker & VPS Docs
----
-
 # Project State: LLM Inference Gateway
 
-**Current Phase:** 5
-**Status:** All phases complete
+**Current Milestone:** v1.1 — Production Domain, Password Reset & `/snapshot`
+**Current Phase:** 6 — Custom Domain & Password Reset
+**Status:** Milestone v1.1 initialized — Ready for Phase 6 planning
 **Last Updated:** 2026-12-09
 
 ## Progress
 
-- [x] Project initialized (`/gsd-new-project` + `/grill-me`)
-- [x] Phase 1: Project Setup & Config (01-01-PLAN.md complete)
-- [ ] Phase 2: LangGraph Router & Fallback Engine
-- [ ] Phase 3: Supabase Auth, 2FA TOTP & Resend Invites
-- [ ] Phase 4: Static Web UI
-- [ ] Phase 5: Single-Container Docker & VPS Docs
+- [x] Phase 1: Project Setup & Config
+- [x] Phase 2: LangGraph Router & Fallback Engine
+- [x] Phase 3: Supabase Auth, 2FA TOTP & Resend Invites
+- [x] Phase 4: Static Web UI
+- [x] Phase 5: Single-Container Docker & VPS Docs
+- [x] Quick 261209-vk9: Out-of-the-Box Debugging, Logs, Error Cache & `/debug` Page
+- [ ] Phase 6: Custom Domain & Password Reset
+- [ ] Phase 7: `/snapshot` Usage & System Console
 
 ## Key Context
 
+- **Production Domain:** `infrence.pixelthreader.pro`
 - **Stack:** `uv`, FastAPI, LangChain (`langchain-groq`, `langchain-google-genai`, `langchain-nvidia-ai-endpoints`), LangGraph
-- **Providers:** Groq, Gemini, NVIDIA Nemotron only
-- **Routing:** Round-robin default + per-request provider override + cooldown fallback on 429/quota
-- **Auth:** Supabase Auth (JWT + 2FA TOTP) + Supabase Postgres (hashed API keys, invites, usage logs) + Resend invite emails
+- **Auth & Email:** Supabase Auth (JWT + 2FA TOTP) + Supabase Postgres + Resend
 - **Deployment:** Single Docker container (`Dockerfile` + `.env.example`)
-
-## Performance Metrics
-
-| Plan | Duration | Tasks | Files |
-|------|----------|-------|-------|
-| Phase 2 P1 | 6m | 3 tasks | 7 files |
-| Phase 03 P01 | 6m | 3 tasks | 9 files |
-| Phase 04 P01 | 3m | 3 tasks | 7 files |
-| Phase 05 P01 | 2m | 3 tasks | 4 files |
-
-## Session
-
-**Last session:** 2026-12-09T16:48:47.894Z
-**Stopped at:** Phase 5 complete — all phases complete
-**Resume file:** None
-
-## Decisions
-
-- [Phase 03]: Lazy Supabase client initialization in SupabaseGatewayStore and SupabaseAuthService so create_app(Settings(_env_file=None)) succeeds without live credentials
-- [Phase 03]: Ephemeral per-call Supabase client with set_session() for auth.mfa.{enroll,challenge,verify} to avoid shared mutable session state
-- [Phase 03]: Resilient try/except around touch_api_key_last_used and log_usage so transient Postgres errors never fail a 200 completion
-- [Phase 04]: Store AAL2 JWT and refresh tokens in sessionStorage rather than localStorage; render dynamic DOM via textContent and DOMParser for QR SVG
-- [Phase 05]: Use multi-stage Docker build (uv builder -> python:3.12-slim-bookworm runtime) installing non-editable wheel into /app/.venv under non-root appuser
