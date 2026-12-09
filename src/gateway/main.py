@@ -261,6 +261,10 @@ def create_app(
     def login_page() -> FileResponse:
         return FileResponse(STATIC_DIR / "login.html")
 
+    @application.get("/reset-password", include_in_schema=False)
+    def reset_password_page() -> FileResponse:
+        return FileResponse(STATIC_DIR / "reset-password.html")
+
     @application.get("/dashboard", include_in_schema=False)
     def dashboard_page() -> FileResponse:
         return FileResponse(STATIC_DIR / "dashboard.html")

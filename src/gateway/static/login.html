@@ -26,6 +26,25 @@
         <button id="login-submit" type="submit" class="btn btn-primary btn-block">Continue</button>
       </form>
 
+      <div id="forgot-toggle-wrap" style="margin-top: 10px;">
+        <button id="forgot-toggle" type="button" class="btn btn-secondary btn-block">Forgot password?</button>
+      </div>
+
+      <div id="forgot-section" class="hidden">
+        <h2>Reset Password</h2>
+        <p class="muted">Enter your registered email address and we will send a single-use reset link.</p>
+        <form id="forgot-form">
+          <div class="form-group">
+            <label for="forgot-email">Email</label>
+            <input id="forgot-email" name="email" type="email" required autocomplete="email" placeholder="you@example.com">
+          </div>
+          <button id="forgot-submit" type="submit" class="btn btn-primary btn-block">Send Reset Link</button>
+        </form>
+        <div style="margin-top: 10px;">
+          <button id="forgot-back" type="button" class="btn btn-secondary btn-block">Back to Sign In</button>
+        </div>
+      </div>
+
       <div id="mfa-section" class="hidden">
         <div id="mfa-enroll-box" class="hidden">
           <h2>Set Up 2FA Authenticator</h2>
@@ -94,6 +113,14 @@
       const mfaSubmit = document.getElementById("mfa-submit");
       const statusEl = document.getElementById("login-status");
 
+      const forgotToggleWrap = document.getElementById("forgot-toggle-wrap");
+      const forgotToggle = document.getElementById("forgot-toggle");
+      const forgotSection = document.getElementById("forgot-section");
+      const forgotForm = document.getElementById("forgot-form");
+      const forgotEmailInput = document.getElementById("forgot-email");
+      const forgotSubmit = document.getElementById("forgot-submit");
+      const forgotBack = document.getElementById("forgot-back");
+
       let pendingAuth = {
         accessToken: "",
         refreshToken: "",
@@ -161,6 +188,7 @@
           pendingAuth.challengeId = challengeData.challenge_id;
 
           loginForm.classList.add("hidden");
+          forgotToggleWrap.classList.add("hidden");
           mfaSection.classList.remove("hidden");
           totpInput.focus();
         } catch (err) {
@@ -198,6 +226,51 @@
           window.GatewayUI.setStatus(statusEl, err.message || "2FA verification failed", "error");
         } finally {
           mfaSubmit.disabled = false;
+        }
+      });
+
+      forgotToggle.addEventListener("click", function () {
+        window.GatewayUI.setStatus(statusEl, "", "info");
+        if (emailInput.value.trim() && !forgotEmailInput.value.trim()) {
+          forgotEmailInput.value = emailInput.value.trim();
+        }
+        loginForm.classList.add("hidden");
+        forgotToggleWrap.classList.add("hidden");
+        forgotSection.classList.remove("hidden");
+        forgotEmailInput.focus();
+      });
+
+      forgotBack.addEventListener("click", function () {
+        window.GatewayUI.setStatus(statusEl, "", "info");
+        forgotSection.classList.add("hidden");
+        loginForm.classList.remove("hidden");
+        forgotToggleWrap.classList.remove("hidden");
+        emailInput.focus();
+      });
+
+      forgotForm.addEventListener("submit", async function (event) {
+        event.preventDefault();
+        window.GatewayUI.setStatus(statusEl, "", "info");
+        forgotSubmit.disabled = true;
+
+        try {
+          const data = await window.GatewayUI.apiFetch("/auth/forgot-password", {
+            method: "POST",
+            auth: false,
+            redirectOnAuthError: false,
+            body: {
+              email: forgotEmailInput.value.trim(),
+            },
+          });
+          window.GatewayUI.setStatus(
+            statusEl,
+            data.message || "If an account exists for that email, a password reset link has been sent.",
+            "success"
+          );
+        } catch (err) {
+          window.GatewayUI.setStatus(statusEl, err.message || "Failed to request password reset", "error");
+        } finally {
+          forgotSubmit.disabled = false;
         }
       });
     })();
