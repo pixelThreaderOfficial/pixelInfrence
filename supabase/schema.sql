@@ -47,10 +47,25 @@ create table if not exists public.usage_logs (
 create index if not exists idx_usage_logs_user_created_at on public.usage_logs (user_id, created_at desc);
 create index if not exists idx_usage_logs_api_key_id on public.usage_logs (api_key_id);
 
+-- 3b. Single-use password reset tokens (stored as SHA-256 hashes only)
+create table if not exists public.password_resets (
+    id uuid primary key default gen_random_uuid(),
+    user_id uuid not null references auth.users(id) on delete cascade,
+    email text not null,
+    token_hash text not null unique,
+    expires_at timestamptz not null,
+    used_at timestamptz null,
+    created_at timestamptz not null default now()
+);
+
+create index if not exists idx_password_resets_token_hash on public.password_resets (token_hash);
+create index if not exists idx_password_resets_user_id on public.password_resets (user_id);
+
 -- 4. Row Level Security (RLS)
 alter table public.invites enable row level security;
 alter table public.api_keys enable row level security;
 alter table public.usage_logs enable row level security;
+alter table public.password_resets enable row level security;
 
 -- Invites: service_role only
 drop policy if exists "invites_service_role_all" on public.invites;
@@ -88,6 +103,15 @@ create policy "usage_logs_owner_select"
 drop policy if exists "usage_logs_service_role_all" on public.usage_logs;
 create policy "usage_logs_service_role_all"
     on public.usage_logs
+    for all
+    to service_role
+    using (true)
+    with check (true);
+
+-- Password resets: service_role only
+drop policy if exists "password_resets_service_role_all" on public.password_resets;
+create policy "password_resets_service_role_all"
+    on public.password_resets
     for all
     to service_role
     using (true)

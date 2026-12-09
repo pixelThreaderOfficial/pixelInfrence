@@ -453,6 +453,45 @@ def create_app(
             )
         return ForgotPasswordResponse()
 
+    @application.post("/auth/reset-password", response_model=ResetPasswordResponse)
+    def auth_reset_password(request: ResetPasswordRequest) -> ResetPasswordResponse:
+        token_hash = hash_token(request.token.strip())
+        record = resolved_store.get_password_reset_by_token_hash(token_hash)
+        if record is None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid reset token",
+            )
+        if record.get("used_at") is not None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Reset token has already been used",
+            )
+        expires_raw = str(record["expires_at"]).replace("Z", "+00:00")
+        expires_at = datetime.fromisoformat(expires_raw)
+        if expires_at.tzinfo is None:
+            expires_at = expires_at.replace(tzinfo=timezone.utc)
+        now = datetime.now(timezone.utc)
+        if expires_at <= now:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Reset token has expired",
+            )
+        consumed = resolved_store.mark_password_reset_used(
+            str(record["id"]),
+            now.isoformat(),
+        )
+        if not consumed:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Reset token has already been used",
+            )
+        resolved_auth.update_user_password(
+            user_id=str(record["user_id"]),
+            new_password=request.new_password,
+        )
+        return ResetPasswordResponse()
+
     @application.post("/auth/mfa/enroll", response_model=MFAEnrollResponse)
     def auth_mfa_enroll(
         request: MFAEnrollRequest,
