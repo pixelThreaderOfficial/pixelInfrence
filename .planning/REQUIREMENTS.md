@@ -51,9 +51,9 @@ Requirements for v1.1 milestone (`infrence.pixelthreader.pro` domain, password r
 
 ### Snapshot Console
 
-- [ ] **SNAP-01**: `GET /snapshot/data` (protected by AAL2 2FA TOTP JWT) returns aggregated usage across all models/providers (requests, tokens, errors) plus recent `usage_logs` history
-- [ ] **SNAP-02**: `GET /snapshot/data` returns current cache state (key-pool slots + `DebugLogStore` buffer summary) and connected tools/MCPs/integrations
-- [ ] **SNAP-03**: FastAPI serves `/snapshot` (`snapshot.html`, linked from `/dashboard` and `/debug`) rendering model usage, history, cache, and connected tools/MCPs
+- [x] **SNAP-01**: `GET /snapshot/data` (protected by AAL2 2FA TOTP JWT) returns aggregated usage across all models/providers (requests, tokens, errors) plus recent `usage_logs` history
+- [x] **SNAP-02**: `GET /snapshot/data` returns current cache state (key-pool slots + `DebugLogStore` buffer summary) and connected tools/MCPs/integrations
+- [x] **SNAP-03**: FastAPI serves `/snapshot` (`snapshot.html`, linked from `/dashboard` and `/debug`) rendering model usage, history, cache, and connected tools/MCPs
 
 ## v2 Requirements
 
@@ -95,9 +95,9 @@ Deferred to future release. Tracked but not in current roadmap.
 | PASS-01 | Phase 6 | Complete |
 | PASS-02 | Phase 6 | Complete |
 | PASS-03 | Phase 6 | Complete |
-| SNAP-01 | Phase 7 | Pending |
-| SNAP-02 | Phase 7 | Pending |
-| SNAP-03 | Phase 7 | Pending |
+| SNAP-01 | Phase 7 | Complete |
+| SNAP-02 | Phase 7 | Complete |
+| SNAP-03 | Phase 7 | Complete |
 
 **Coverage:**
 - v1 requirements: 16 total (16 complete)
