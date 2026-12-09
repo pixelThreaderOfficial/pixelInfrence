@@ -84,6 +84,10 @@ class Settings(BaseSettings):
     admin_secret: SecretStr = Field(default_factory=lambda: SecretStr(""))
     key_cooldown_seconds: int = Field(default=60, ge=1)
 
+    groq_default_model: str = "llama-3.3-70b-versatile"
+    gemini_default_model: str = "gemini-2.5-flash"
+    nvidia_default_model: str = "nvidia/llama-3.1-nemotron-70b-instruct"
+
     app_env: str = "development"
     log_level: str = "INFO"
 
@@ -109,6 +113,28 @@ class Settings(BaseSettings):
             "gemini": len(self.gemini_api_keys),
             "nvidia": len(self.nvidia_api_keys),
         }
+
+    def default_model_for(self, provider: str) -> str:
+        """Return the configured default model name for a supported provider."""
+        mapping = {
+            "groq": self.groq_default_model,
+            "gemini": self.gemini_default_model,
+            "nvidia": self.nvidia_default_model,
+        }
+        if provider not in mapping:
+            raise ValueError(f"Unsupported provider: {provider!r}")
+        return mapping[provider]
+
+    def provider_keys_for(self, provider: str) -> list[SecretStr]:
+        """Return the configured SecretStr API key list for a supported provider."""
+        mapping = {
+            "groq": self.groq_api_keys,
+            "gemini": self.gemini_api_keys,
+            "nvidia": self.nvidia_api_keys,
+        }
+        if provider not in mapping:
+            raise ValueError(f"Unsupported provider: {provider!r}")
+        return list(mapping[provider])
 
     def safe_summary(self) -> dict[str, Any]:
         """Return non-sensitive configuration summary safe for logs and diagnostics."""
