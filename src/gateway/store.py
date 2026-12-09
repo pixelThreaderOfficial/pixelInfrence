@@ -33,6 +33,22 @@ class GatewayStore(Protocol):
         """Atomically mark an unused invite as used. Returns False if already used."""
         ...
 
+    def create_password_reset(
+        self, *, user_id: str, email: str, token_hash: str, expires_at: str
+    ) -> dict[str, Any]:
+        """Persist a new password reset token record."""
+        ...
+
+    def get_password_reset_by_token_hash(
+        self, token_hash: str
+    ) -> dict[str, Any] | None:
+        """Fetch a password reset record by its SHA-256 token hash."""
+        ...
+
+    def mark_password_reset_used(self, reset_id: str, used_at: str) -> bool:
+        """Atomically mark an unused password reset as used. Returns False if already used."""
+        ...
+
     def create_api_key(
         self, *, user_id: str, name: str, key_prefix: str, key_hash: str
     ) -> dict[str, Any]:
@@ -131,6 +147,50 @@ class SupabaseGatewayStore:
             client.table("invites")
             .update({"used_at": used_at})
             .eq("id", invite_id)
+            .is_("used_at", "null")
+            .execute()
+        )
+        return bool(response.data)
+
+    def create_password_reset(
+        self, *, user_id: str, email: str, token_hash: str, expires_at: str
+    ) -> dict[str, Any]:
+        client = self._get_client()
+        response = (
+            client.table("password_resets")
+            .insert(
+                {
+                    "user_id": user_id,
+                    "email": email,
+                    "token_hash": token_hash,
+                    "expires_at": expires_at,
+                }
+            )
+            .execute()
+        )
+        return dict(response.data[0])
+
+    def get_password_reset_by_token_hash(
+        self, token_hash: str
+    ) -> dict[str, Any] | None:
+        client = self._get_client()
+        response = (
+            client.table("password_resets")
+            .select("*")
+            .eq("token_hash", token_hash)
+            .limit(1)
+            .execute()
+        )
+        if not response.data:
+            return None
+        return dict(response.data[0])
+
+    def mark_password_reset_used(self, reset_id: str, used_at: str) -> bool:
+        client = self._get_client()
+        response = (
+            client.table("password_resets")
+            .update({"used_at": used_at})
+            .eq("id", reset_id)
             .is_("used_at", "null")
             .execute()
         )
@@ -239,6 +299,7 @@ class InMemoryGatewayStore:
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self.invites: dict[str, dict[str, Any]] = {}
+        self.password_resets: dict[str, dict[str, Any]] = {}
         self.api_keys: dict[str, dict[str, Any]] = {}
         self.usage_logs: list[dict[str, Any]] = []
 
@@ -267,6 +328,39 @@ class InMemoryGatewayStore:
     def mark_invite_used(self, invite_id: str, used_at: str) -> bool:
         with self._lock:
             record = self.invites.get(invite_id)
+            if record is None or record["used_at"] is not None:
+                return False
+            record["used_at"] = used_at
+            return True
+
+    def create_password_reset(
+        self, *, user_id: str, email: str, token_hash: str, expires_at: str
+    ) -> dict[str, Any]:
+        with self._lock:
+            record = {
+                "id": str(uuid.uuid4()),
+                "user_id": user_id,
+                "email": email,
+                "token_hash": token_hash,
+                "expires_at": expires_at,
+                "used_at": None,
+                "created_at": _utc_now_iso(),
+            }
+            self.password_resets[record["id"]] = record
+            return dict(record)
+
+    def get_password_reset_by_token_hash(
+        self, token_hash: str
+    ) -> dict[str, Any] | None:
+        with self._lock:
+            for record in self.password_resets.values():
+                if record["token_hash"] == token_hash:
+                    return dict(record)
+            return None
+
+    def mark_password_reset_used(self, reset_id: str, used_at: str) -> bool:
+        with self._lock:
+            record = self.password_resets.get(reset_id)
             if record is None or record["used_at"] is not None:
                 return False
             record["used_at"] = used_at

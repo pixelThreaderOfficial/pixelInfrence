@@ -45,12 +45,18 @@ def verify_admin_secret(provided: str | None, expected: str) -> bool:
 
 
 class EmailSender(Protocol):
-    """Protocol for sending invite emails."""
+    """Protocol for sending transactional emails."""
 
     def send_invite(
         self, *, to_email: str, signup_url: str, expires_at: str
     ) -> None:
         """Send an invitation email containing the single-use signup link."""
+        ...
+
+    def send_password_reset(
+        self, *, to_email: str, reset_url: str, expires_at: str
+    ) -> None:
+        """Send a password reset email containing the single-use reset link."""
         ...
 
 
@@ -87,6 +93,37 @@ class ResendEmailSender:
         except Exception as exc:
             logger.error(
                 "Failed to send invite email: %s",
+                redact_text(str(exc), self._settings),
+            )
+            raise
+
+    def send_password_reset(
+        self, *, to_email: str, reset_url: str, expires_at: str
+    ) -> None:
+        api_key = self._settings.resend_api_key.get_secret_value().strip()
+        from_email = self._settings.resend_from_email.strip()
+        if not api_key or not from_email:
+            raise RuntimeError(
+                "RESEND_API_KEY and RESEND_FROM_EMAIL must be configured."
+            )
+        resend.api_key = api_key
+        html = (
+            "<p>A password reset was requested for your LLM Inference Gateway account.</p>"
+            f'<p><a href="{reset_url}">Click here to reset your password</a></p>'
+            f"<p>This single-use link expires at {expires_at}.</p>"
+        )
+        try:
+            resend.Emails.send(
+                {
+                    "from": from_email,
+                    "to": [to_email],
+                    "subject": "Reset your LLM Inference Gateway password",
+                    "html": html,
+                }
+            )
+        except Exception as exc:
+            logger.error(
+                "Failed to send password reset email: %s",
                 redact_text(str(exc), self._settings),
             )
             raise
@@ -135,6 +172,14 @@ class AuthService(Protocol):
         """Verify a TOTP code and upgrade the session to AAL2."""
         ...
 
+    def find_user_id_by_email(self, *, email: str) -> str | None:
+        """Look up a user ID by email via admin API."""
+        ...
+
+    def update_user_password(self, *, user_id: str, new_password: str) -> None:
+        """Update a user's password via admin API."""
+        ...
+
 
 class SupabaseAuthService:
     """Supabase Auth client wrapper using ephemeral per-call clients for MFA."""
@@ -157,6 +202,17 @@ class SupabaseAuthService:
         client = self._new_client()
         client.auth.set_session(access_token, refresh_token or "")
         return client
+
+    def _new_admin_client(self) -> Client:
+        url = self._settings.supabase_url.strip()
+        service_key = (
+            self._settings.supabase_service_role_key.get_secret_value().strip()
+        )
+        if not url or not service_key:
+            raise RuntimeError(
+                "SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY must be configured."
+            )
+        return create_client(url, service_key)
 
     def sign_up(self, *, email: str, password: str) -> dict[str, Any]:
         client = self._new_client()
@@ -272,6 +328,21 @@ class SupabaseAuthService:
             "refresh_token": str(getattr(response, "refresh_token", "")),
             "aal": "aal2",
         }
+
+    def find_user_id_by_email(self, *, email: str) -> str | None:
+        normalized = email.strip().lower()
+        client = self._new_admin_client()
+        response = client.auth.admin.list_users(page=1, per_page=1000)
+        users = response if isinstance(response, list) else getattr(response, "users", []) or []
+        for user in users:
+            user_email = str(getattr(user, "email", "") or "").strip().lower()
+            if user_email == normalized:
+                return str(user.id)
+        return None
+
+    def update_user_password(self, *, user_id: str, new_password: str) -> None:
+        client = self._new_admin_client()
+        client.auth.admin.update_user_by_id(user_id, {"password": new_password})
 
 
 @dataclass(frozen=True)

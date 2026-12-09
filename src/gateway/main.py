@@ -10,6 +10,7 @@ from typing import Any, Callable, Literal
 import uuid
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, status
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from langchain_core.language_models.chat_models import BaseChatModel
@@ -44,6 +45,8 @@ from gateway.schemas import (
     ChatCompletionResponse,
     CreateApiKeyRequest,
     CreateApiKeyResponse,
+    ForgotPasswordRequest,
+    ForgotPasswordResponse,
     InviteRequest,
     InviteResponse,
     ListApiKeysResponse,
@@ -55,6 +58,8 @@ from gateway.schemas import (
     MFAEnrollResponse,
     MFAVerifyRequest,
     MFAVerifyResponse,
+    ResetPasswordRequest,
+    ResetPasswordResponse,
     SignupRequest,
     SignupResponse,
 )
@@ -93,6 +98,13 @@ def create_app(
     resolved_email: EmailSender = email_sender or ResendEmailSender(resolved_settings)
 
     application = FastAPI(title="LLM Inference Gateway", version="0.1.0")
+    application.add_middleware(
+        CORSMiddleware,
+        allow_origins=resolved_settings.resolved_allowed_origins(),
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
     if STATIC_DIR.is_dir():
         application.mount(
             "/static",
@@ -343,7 +355,7 @@ def create_app(
             expires_at=expires_at,
         )
         signup_url = (
-            f"{resolved_settings.app_base_url.rstrip('/')}/signup?token={raw_token}"
+            f"{resolved_settings.resolved_base_url()}/signup?token={raw_token}"
         )
         resolved_email.send_invite(
             to_email=normalized_email,
@@ -413,6 +425,33 @@ def create_app(
             password=request.password,
         )
         return LoginResponse(**result)
+
+    @application.post("/auth/forgot-password", response_model=ForgotPasswordResponse)
+    def auth_forgot_password(request: ForgotPasswordRequest) -> ForgotPasswordResponse:
+        normalized_email = request.email.strip().lower()
+        user_id = resolved_auth.find_user_id_by_email(email=normalized_email)
+        if user_id:
+            raw_token = generate_invite_token()
+            token_hash = hash_token(raw_token)
+            expires_at = (
+                datetime.now(timezone.utc)
+                + timedelta(minutes=resolved_settings.reset_ttl_minutes)
+            ).isoformat()
+            resolved_store.create_password_reset(
+                user_id=user_id,
+                email=normalized_email,
+                token_hash=token_hash,
+                expires_at=expires_at,
+            )
+            reset_url = (
+                f"{resolved_settings.resolved_base_url()}/reset-password?token={raw_token}"
+            )
+            resolved_email.send_password_reset(
+                to_email=normalized_email,
+                reset_url=reset_url,
+                expires_at=expires_at,
+            )
+        return ForgotPasswordResponse()
 
     @application.post("/auth/mfa/enroll", response_model=MFAEnrollResponse)
     def auth_mfa_enroll(

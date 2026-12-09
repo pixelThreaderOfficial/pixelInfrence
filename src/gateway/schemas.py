@@ -186,3 +186,32 @@ class ListApiKeysResponse(BaseModel):
     """List of API keys belonging to the authenticated user."""
 
     keys: list[ApiKeyInfo]
+
+
+class ForgotPasswordRequest(BaseModel):
+    """Request to initiate a password reset email."""
+
+    email: str
+
+
+class ForgotPasswordResponse(BaseModel):
+    """Non-enumerating response for password reset initiation."""
+
+    status: Literal["ok"] = "ok"
+    message: str = (
+        "If an account exists for that email, a password reset link has been sent."
+    )
+
+
+class ResetPasswordRequest(BaseModel):
+    """Password reset payload using a single-use reset token."""
+
+    token: str
+    new_password: str = Field(min_length=8)
+
+
+class ResetPasswordResponse(BaseModel):
+    """Response after successfully resetting a user's password."""
+
+    status: Literal["reset"] = "reset"
+    message: str = "Password has been updated. You can now sign in."

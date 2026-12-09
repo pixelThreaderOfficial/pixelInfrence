@@ -92,7 +92,10 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     debug_log_buffer_size: int = Field(default=500, ge=50, le=5000)
     app_base_url: str = "http://localhost:8000"
+    app_domain: str = ""
+    allowed_origins: str = ""
     invite_ttl_hours: int = Field(default=48, ge=1)
+    reset_ttl_minutes: int = Field(default=60, ge=5)
 
     @model_validator(mode="before")
     @classmethod
@@ -139,10 +142,34 @@ class Settings(BaseSettings):
             raise ValueError(f"Unsupported provider: {provider!r}")
         return list(mapping[provider])
 
+    def resolved_base_url(self) -> str:
+        """Resolve public base URL from app_domain or app_base_url."""
+        domain = re.sub(r"^https?://", "", self.app_domain.strip(), flags=re.IGNORECASE).strip("/")
+        base = self.app_base_url.strip().rstrip("/")
+        if domain and base in {"", "http://localhost:8000"}:
+            return f"https://{domain}"
+        return base or "http://localhost:8000"
+
+    def resolved_allowed_origins(self) -> list[str]:
+        """Return deduplicated CORS allowed origins including resolved_base_url()."""
+        origins: list[str] = []
+        seen: set[str] = set()
+        for part in self.allowed_origins.split(","):
+            origin = part.strip().rstrip("/")
+            if origin and origin not in seen:
+                seen.add(origin)
+                origins.append(origin)
+        base_url = self.resolved_base_url()
+        if base_url not in seen:
+            origins.append(base_url)
+        return origins
+
     def safe_summary(self) -> dict[str, Any]:
         """Return non-sensitive configuration summary safe for logs and diagnostics."""
         return {
             "app_env": self.app_env,
+            "app_domain": self.app_domain,
+            "base_url": self.resolved_base_url(),
             "log_level": self.log_level,
             "key_cooldown_seconds": self.key_cooldown_seconds,
             "providers": self.provider_key_counts(),
