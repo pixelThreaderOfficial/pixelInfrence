@@ -19,3 +19,6 @@ build/
 # Logs & OS files
 *.log
 .DS_Store
+
+# Local scratch / manual test scripts (uncommitable)
+.temp/
