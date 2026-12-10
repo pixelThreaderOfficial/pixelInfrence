@@ -60,11 +60,10 @@ def build_chat_model(
         if effective_max_tokens is not None:
             # Gemini's LangChain wrapper uses `max_output_tokens` rather than `max_tokens`.
             kwargs["max_output_tokens"] = effective_max_tokens
-        if "gemini" in model.lower():
-            if think:
-                kwargs["include_thoughts"] = True
-            else:
-                kwargs["reasoning_effort"] = "minimal"
+        if think:
+            kwargs["include_thoughts"] = True
+        else:
+            kwargs["reasoning_effort"] = "minimal"
         return ChatGoogleGenerativeAI(google_api_key=api_key, **kwargs)
 
     if provider == "nvidia":
