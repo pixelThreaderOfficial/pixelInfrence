@@ -1,6 +1,8 @@
 """Unit tests for multi-key configuration loading and secret redaction."""
 
 import logging
+from pathlib import Path
+
 import pytest
 from pydantic import SecretStr, ValidationError
 
@@ -79,6 +81,23 @@ def test_supabase_resend_admin_and_cooldown_settings(
     monkeypatch.setenv("KEY_COOLDOWN_SECONDS", "0")
     with pytest.raises(ValidationError):
         Settings(_env_file=None)
+
+
+def test_indexed_keys_loaded_from_dotenv_file(tmp_path: Path) -> None:
+    env_file = tmp_path / ".env"
+    env_file.write_text(
+        "GROQ_API_KEY_1=gsk_dotenv_1\n"
+        "GROQ_API_KEY_2=gsk_dotenv_2\n"
+        "GEMINI_API_KEY_1=AIza_dotenv_1\n"
+        "NVIDIA_API_KEY_1=nvapi_dotenv_1\n",
+        encoding="utf-8",
+    )
+    settings = Settings(_env_file=env_file)
+    assert settings.provider_key_counts() == {"groq": 2, "gemini": 1, "nvidia": 1}
+    assert [k.get_secret_value() for k in settings.groq_api_keys] == [
+        "gsk_dotenv_1",
+        "gsk_dotenv_2",
+    ]
 
 
 def test_secrets_redacted_in_repr_str_summary_and_logs(

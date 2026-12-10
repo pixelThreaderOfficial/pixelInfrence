@@ -8,7 +8,12 @@ import re
 from typing import Annotated, Any
 
 from pydantic import Field, SecretStr, model_validator
-from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+from pydantic_settings import (
+    BaseSettings,
+    NoDecode,
+    PydanticBaseSettingsSource,
+    SettingsConfigDict,
+)
 
 _PROVIDER_FIELDS: tuple[tuple[str, str, str], ...] = (
     ("groq", "groq_api_keys", "GROQ_API_KEY_"),
@@ -43,23 +48,70 @@ def _extract_raw_keys(value: Any) -> list[str]:
     return []
 
 
-def _collect_indexed_env_keys(prefix: str) -> list[str]:
-    """Collect indexed environment variables (e.g. `GROQ_API_KEY_1..N`) in numeric order.
+def _collect_indexed_env_keys(
+    prefix: str, extra_env: dict[str, Any] | None = None
+) -> list[str]:
+    """Collect singular and indexed keys (e.g. `GROQ_API_KEY` and `GROQ_API_KEY_1..N`).
+
+    Reads from `os.environ` and optional `.env` key-value mappings (`extra_env`).
 
     Args:
         prefix: Environment variable prefix ending with an underscore.
+        extra_env: Optional mapping of variables loaded from `.env`.
 
     Returns:
         Ordered list of non-empty key strings sorted by numeric suffix.
     """
-    pattern = re.compile(rf"^{re.escape(prefix)}(\d+)$")
+    singular_name = prefix.rstrip("_").lower()
+    pattern = re.compile(rf"^{re.escape(prefix)}(\d+)$", re.IGNORECASE)
     matches: list[tuple[int, str]] = []
-    for env_name, env_value in os.environ.items():
+
+    merged_sources: list[tuple[str, Any]] = []
+    if extra_env:
+        merged_sources.extend(extra_env.items())
+    merged_sources.extend(os.environ.items())
+
+    for env_name, env_value in merged_sources:
+        if env_value is None:
+            continue
+        cleaned = str(env_value).strip()
+        if not cleaned:
+            continue
+        if env_name.lower() == singular_name:
+            matches.append((0, cleaned))
+            continue
         match = pattern.match(env_name)
-        if match and env_value.strip():
-            matches.append((int(match.group(1)), env_value.strip()))
+        if match:
+            matches.append((int(match.group(1)), cleaned))
     matches.sort(key=lambda pair: pair[0])
     return [val for _, val in matches]
+
+
+class _IndexedDotEnvKeysSource(PydanticBaseSettingsSource):
+    """Settings source that extracts indexed/singular provider keys from `.env`."""
+
+    def __init__(
+        self,
+        settings_cls: type[BaseSettings],
+        dotenv_source: PydanticBaseSettingsSource,
+    ) -> None:
+        super().__init__(settings_cls)
+        self._dotenv_source = dotenv_source
+
+    def get_field_value(self, field: Any, field_name: str) -> tuple[Any, str, bool]:
+        return None, field_name, False
+
+    def __call__(self) -> dict[str, Any]:
+        env_vars = getattr(self._dotenv_source, "env_vars", None) or {}
+        if not env_vars:
+            return {}
+        out: dict[str, Any] = {}
+        for _, field_name, indexed_prefix in _PROVIDER_FIELDS:
+            combined = _extract_raw_keys(env_vars.get(field_name))
+            combined.extend(_collect_indexed_env_keys(indexed_prefix, extra_env=env_vars))
+            if combined:
+                out[field_name] = combined
+        return out
 
 
 def _deduplicate_secret_keys(raw_keys: list[str]) -> list[SecretStr]:
@@ -124,6 +176,24 @@ class Settings(BaseSettings):
     allowed_origins: str = ""
     invite_ttl_hours: int = Field(default=48, ge=1)
     reset_ttl_minutes: int = Field(default=60, ge=5)
+
+    @classmethod
+    def settings_customise_sources(
+        cls,
+        settings_cls: type[BaseSettings],
+        init_settings: PydanticBaseSettingsSource,
+        env_settings: PydanticBaseSettingsSource,
+        dotenv_settings: PydanticBaseSettingsSource,
+        file_secret_settings: PydanticBaseSettingsSource,
+    ) -> tuple[PydanticBaseSettingsSource, ...]:
+        """Include indexed/singular provider keys parsed from `.env`."""
+        return (
+            init_settings,
+            env_settings,
+            _IndexedDotEnvKeysSource(settings_cls, dotenv_settings),
+            dotenv_settings,
+            file_secret_settings,
+        )
 
     @model_validator(mode="before")
     @classmethod
