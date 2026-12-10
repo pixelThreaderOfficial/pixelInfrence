@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 import json
 import logging
@@ -66,6 +67,7 @@ from gateway.schemas import (
     SignupRequest,
     SignupResponse,
 )
+from gateway.startup import run_dev_startup_checks
 from gateway.store import GatewayStore, SupabaseGatewayStore
 
 logger = logging.getLogger("gateway.main")
@@ -334,6 +336,7 @@ def create_app(
     store: GatewayStore | None = None,
     auth_service: AuthService | None = None,
     email_sender: EmailSender | None = None,
+    probe_on_startup: bool | None = None,
 ) -> FastAPI:
     """Create and configure the FastAPI gateway application.
 
@@ -358,7 +361,20 @@ def create_app(
     resolved_auth: AuthService = auth_service or SupabaseAuthService(resolved_settings)
     resolved_email: EmailSender = email_sender or ResendEmailSender(resolved_settings)
 
-    application = FastAPI(title="LLM Inference Gateway", version="0.1.0")
+    is_dev = resolved_settings.app_env.strip().lower() == "development"
+    should_probe = (is_dev and store is None) if probe_on_startup is None else probe_on_startup
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        if should_probe:
+            await run_dev_startup_checks(resolved_settings)
+        yield
+
+    application = FastAPI(
+        title="LLM Inference Gateway",
+        version="0.1.0",
+        lifespan=lifespan,
+    )
     application.add_middleware(
         CORSMiddleware,
         allow_origins=resolved_settings.resolved_allowed_origins(),
@@ -432,15 +448,32 @@ def create_app(
     application.state.debug_store = debug_store
 
     gateway_logger = logging.getLogger("gateway")
-    numeric_level = getattr(
-        logging,
-        resolved_settings.log_level.upper(),
-        logging.INFO,
-    )
+    if is_dev:
+        numeric_level = getattr(
+            logging,
+            resolved_settings.log_level.upper(),
+            logging.INFO,
+        )
+    else:
+        # Keep production quiet (WARNING+) unless explicitly set to DEBUG/ERROR/CRITICAL.
+        explicit = resolved_settings.log_level.strip().upper()
+        numeric_level = (
+            getattr(logging, explicit, logging.WARNING)
+            if explicit in {"WARNING", "ERROR", "CRITICAL", "DEBUG"}
+            else logging.WARNING
+        )
     gateway_logger.setLevel(numeric_level)
     gateway_logger.handlers = [
         h for h in gateway_logger.handlers if not isinstance(h, DebugLogHandler)
     ]
+    if is_dev and not any(
+        isinstance(h, logging.StreamHandler) for h in gateway_logger.handlers
+    ):
+        stream_handler = logging.StreamHandler()
+        stream_handler.setFormatter(
+            logging.Formatter("%(levelname)-7s %(name)s: %(message)s")
+        )
+        gateway_logger.addHandler(stream_handler)
     debug_handler = DebugLogHandler(debug_store)
     debug_handler.setLevel(numeric_level)
     gateway_logger.addHandler(debug_handler)
