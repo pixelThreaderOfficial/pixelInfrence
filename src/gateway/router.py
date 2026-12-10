@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import inspect
 import logging
 import threading
 import time
@@ -15,7 +16,13 @@ from langgraph.graph import END, StateGraph
 from pydantic import SecretStr
 
 from gateway.config import Settings, redact_text
-from gateway.providers import SUPPORTED_PROVIDERS, build_chat_model, convert_messages, extract_usage
+from gateway.providers import (
+    SUPPORTED_PROVIDERS,
+    build_chat_model,
+    convert_messages,
+    extract_metrics,
+    extract_usage,
+)
 from gateway.schemas import (
     ChatCompletionChoice,
     ChatCompletionMessage,
@@ -342,6 +349,7 @@ class RouterState(TypedDict):
     requested_model: str | None
     temperature: float | None
     max_tokens: int | None
+    think: bool
     selected_provider: ProviderName | None
     selected_key_index: int | None
     selected_secret: SecretStr | None
@@ -364,6 +372,14 @@ class GatewayRouter:
         self._settings = settings
         self._key_pool = key_pool
         self._model_factory = model_factory
+        sig = inspect.signature(model_factory)
+        self._factory_accepts_think = (
+            "think" in sig.parameters
+            or any(
+                p.kind == inspect.Parameter.VAR_KEYWORD
+                for p in sig.parameters.values()
+            )
+        )
         self._graph = self._compile_graph()
 
     def _compile_graph(self) -> Any:
@@ -423,13 +439,16 @@ class GatewayRouter:
         attempted.append((provider, key_index, model_name))
 
         try:
-            llm = self._model_factory(
-                provider=provider,
-                api_key=secret,
-                model=model_name,
-                temperature=state.get("temperature"),
-                max_tokens=state.get("max_tokens"),
-            )
+            factory_kwargs: dict[str, Any] = {
+                "provider": provider,
+                "api_key": secret,
+                "model": model_name,
+                "temperature": state.get("temperature"),
+                "max_tokens": state.get("max_tokens"),
+            }
+            if self._factory_accepts_think:
+                factory_kwargs["think"] = bool(state.get("think", False))
+            llm = self._model_factory(**factory_kwargs)
             ai_message = await llm.ainvoke(state["messages"])
             return {
                 "ai_message": ai_message,
@@ -491,6 +510,7 @@ class GatewayRouter:
             "requested_model": request.model,
             "temperature": request.temperature,
             "max_tokens": request.max_tokens,
+            "think": request.think,
             "selected_provider": None,
             "selected_key_index": None,
             "selected_secret": None,
@@ -516,6 +536,7 @@ class GatewayRouter:
 
         content = ai_message.content if isinstance(ai_message.content, str) else str(ai_message.content)
         usage = extract_usage(ai_message)
+        metrics = extract_metrics(ai_message)
         return ChatCompletionResponse(
             id=f"chatcmpl-{uuid.uuid4().hex[:24]}",
             created=int(time.time()),
@@ -529,4 +550,5 @@ class GatewayRouter:
                 )
             ],
             usage=usage,
+            metrics=metrics,
         )

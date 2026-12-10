@@ -24,6 +24,7 @@ class ChatCompletionRequest(BaseModel):
     provider: ProviderName | None = None
     temperature: float | None = Field(default=None, ge=0.0, le=2.0)
     max_tokens: int | None = Field(default=None, ge=1)
+    think: bool = False
     stream: bool = False
 
 
@@ -60,6 +61,7 @@ class ChatCompletionResponse(BaseModel):
     provider: ProviderName
     choices: list[ChatCompletionChoice]
     usage: UsageInfo
+    metrics: dict[str, Any] = Field(default_factory=dict)
 
 
 class InviteRequest(BaseModel):

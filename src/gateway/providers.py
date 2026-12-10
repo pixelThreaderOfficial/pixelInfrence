@@ -22,6 +22,7 @@ def build_chat_model(
     model: str,
     temperature: float | None = None,
     max_tokens: int | None = None,
+    think: bool = False,
 ) -> BaseChatModel:
     """Instantiate a LangChain chat model for the given provider and credentials.
 
@@ -30,7 +31,9 @@ def build_chat_model(
         api_key: Secret API key for the selected provider.
         model: Upstream model identifier to invoke.
         temperature: Optional sampling temperature override.
-        max_tokens: Optional maximum completion token limit.
+        max_tokens: Optional maximum completion token limit (ignored when
+            `think=True` so reasoning does not exhaust the answer budget).
+        think: Whether to enable model thinking/reasoning (defaults to `False`).
 
     Returns:
         Configured LangChain `BaseChatModel` instance.
@@ -42,20 +45,31 @@ def build_chat_model(
     if temperature is not None:
         kwargs["temperature"] = temperature
 
+    # When think=True, omit max_tokens so thinking does not starve final output.
+    effective_max_tokens = None if think else max_tokens
+
     if provider == "groq":
-        if max_tokens is not None:
-            kwargs["max_tokens"] = max_tokens
+        if effective_max_tokens is not None:
+            kwargs["max_tokens"] = effective_max_tokens
         return ChatGroq(groq_api_key=api_key, **kwargs)
 
     if provider == "gemini":
-        if max_tokens is not None:
+        if effective_max_tokens is not None:
             # Gemini's LangChain wrapper uses `max_output_tokens` rather than `max_tokens`.
-            kwargs["max_output_tokens"] = max_tokens
+            kwargs["max_output_tokens"] = effective_max_tokens
+        if think:
+            kwargs["include_thoughts"] = True
+        elif "gemini" in model.lower():
+            kwargs["thinking_budget"] = 0
+            kwargs["include_thoughts"] = False
         return ChatGoogleGenerativeAI(google_api_key=api_key, **kwargs)
 
     if provider == "nvidia":
-        if max_tokens is not None:
-            kwargs["max_tokens"] = max_tokens
+        if effective_max_tokens is not None:
+            kwargs["max_tokens"] = effective_max_tokens
+        kwargs["model_kwargs"] = {
+            "extra_body": {"chat_template_kwargs": {"enable_thinking": bool(think)}}
+        }
         return ChatNVIDIA(nvidia_api_key=api_key.get_secret_value(), **kwargs)
 
     raise ValueError(f"Unsupported provider: {provider!r}")
@@ -124,3 +138,26 @@ def extract_usage(ai_message: BaseMessage) -> UsageInfo:
             )
 
     return UsageInfo()
+
+
+def extract_metrics(ai_message: BaseMessage) -> dict[str, Any]:
+    """Return raw LangChain and provider metadata/metrics as-is.
+
+    Args:
+        ai_message: Response message returned by a LangChain chat model.
+
+    Returns:
+        Dictionary containing `usage_metadata`, `response_metadata`, and
+        `additional_kwargs` when present.
+    """
+    metrics: dict[str, Any] = {}
+    usage_meta = getattr(ai_message, "usage_metadata", None)
+    if isinstance(usage_meta, dict) and usage_meta:
+        metrics["usage_metadata"] = dict(usage_meta)
+    response_meta = getattr(ai_message, "response_metadata", None)
+    if isinstance(response_meta, dict) and response_meta:
+        metrics["response_metadata"] = dict(response_meta)
+    additional = getattr(ai_message, "additional_kwargs", None)
+    if isinstance(additional, dict) and additional:
+        metrics["additional_kwargs"] = dict(additional)
+    return metrics
