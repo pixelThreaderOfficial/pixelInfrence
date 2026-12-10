@@ -107,11 +107,11 @@ sequenceDiagram
 3. **Run the database schema**:
    - Open **SQL Editor** in your Supabase dashboard.
    - Copy the contents of [`supabase/schema.sql`](supabase/schema.sql) and execute it. This creates `public.invites`, `public.api_keys`, `public.usage_logs`, and `public.password_resets` with indexes and Row Level Security (RLS) policies.
-4. **Collect credentials** from **Project Settings → API** (and **JWT Settings**):
+4. **Collect credentials** from **Project Settings → API Keys**:
    - `SUPABASE_URL`
-   - `SUPABASE_ANON_KEY`
-   - `SUPABASE_SERVICE_ROLE_KEY`
-   - `SUPABASE_JWT_SECRET`
+   - `SUPABASE_SECRET_KEY` (`sb_secret_...`)
+   - *(Optional)* `SUPABASE_PUBLISHABLE_KEY` (`sb_publishable_...`)
+   - *(JWTs are verified automatically via Supabase's asymmetric JWKS endpoint `{SUPABASE_URL}/auth/v1/.well-known/jwks.json` — no `SUPABASE_JWT_SECRET` needed.)*
 
 ---
 
@@ -141,7 +141,7 @@ Key variables to set in `.env`:
 - `GROQ_DEFAULT_MODEL`, `GEMINI_DEFAULT_MODEL`, `NVIDIA_DEFAULT_MODEL`: Default models when `model` is omitted in a completion request.
 - `DEBUG_LOG_BUFFER_SIZE`: Max in-memory log entries for `/debug` (default `500`).
 - `RESET_TTL_MINUTES`: Password reset link lifetime in minutes (default `60`).
-- `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_JWT_SECRET`
+- `SUPABASE_URL`, `SUPABASE_SECRET_KEY` (and optional `SUPABASE_PUBLISHABLE_KEY`)
 - `RESEND_API_KEY`, `RESEND_FROM_EMAIL`
 
 ---

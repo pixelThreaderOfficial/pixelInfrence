@@ -95,6 +95,9 @@ class Settings(BaseSettings):
     nvidia_api_keys: Annotated[list[SecretStr], NoDecode] = Field(default_factory=list)
 
     supabase_url: str = ""
+    supabase_secret_key: SecretStr = Field(default_factory=lambda: SecretStr(""))
+    supabase_publishable_key: SecretStr = Field(default_factory=lambda: SecretStr(""))
+    # Legacy optional fallbacks for older Supabase projects
     supabase_anon_key: SecretStr = Field(default_factory=lambda: SecretStr(""))
     supabase_service_role_key: SecretStr = Field(default_factory=lambda: SecretStr(""))
     supabase_jwt_secret: SecretStr = Field(default_factory=lambda: SecretStr(""))
@@ -218,6 +221,21 @@ class Settings(BaseSettings):
             raise ValueError(f"Unsupported provider: {provider!r}")
         return list(mapping[provider])
 
+    def resolved_supabase_secret_key(self) -> str:
+        """Return modern `SUPABASE_SECRET_KEY` or legacy `SUPABASE_SERVICE_ROLE_KEY`."""
+        return (
+            self.supabase_secret_key.get_secret_value().strip()
+            or self.supabase_service_role_key.get_secret_value().strip()
+        )
+
+    def resolved_supabase_client_key(self) -> str:
+        """Return `SUPABASE_PUBLISHABLE_KEY`, legacy `SUPABASE_ANON_KEY`, or secret key."""
+        return (
+            self.supabase_publishable_key.get_secret_value().strip()
+            or self.supabase_anon_key.get_secret_value().strip()
+            or self.resolved_supabase_secret_key()
+        )
+
     def resolved_base_url(self) -> str:
         """Resolve public base URL from `app_domain` or `app_base_url`.
 
@@ -269,6 +287,8 @@ class Settings(BaseSettings):
                     secrets.append(val)
 
         for secret_field in (
+            self.supabase_secret_key,
+            self.supabase_publishable_key,
             self.supabase_anon_key,
             self.supabase_service_role_key,
             self.supabase_jwt_secret,

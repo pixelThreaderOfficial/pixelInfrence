@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections import deque
 from dataclasses import dataclass
+from functools import lru_cache
 import hashlib
 import hmac
 import html as html_lib
@@ -217,12 +218,12 @@ class SupabaseAuthService:
 
     def _new_client(self) -> Client:
         url = self._settings.supabase_url.strip()
-        anon_key = self._settings.supabase_anon_key.get_secret_value().strip()
-        if not url or not anon_key:
+        client_key = self._settings.resolved_supabase_client_key()
+        if not url or not client_key:
             raise RuntimeError(
-                "SUPABASE_URL and SUPABASE_ANON_KEY must be configured."
+                "SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY (or SUPABASE_SECRET_KEY) must be configured."
             )
-        return create_client(url, anon_key)
+        return create_client(url, client_key)
 
     def _new_authed_client(
         self, access_token: str, refresh_token: str | None
@@ -233,12 +234,10 @@ class SupabaseAuthService:
 
     def _new_admin_client(self) -> Client:
         url = self._settings.supabase_url.strip()
-        service_key = (
-            self._settings.supabase_service_role_key.get_secret_value().strip()
-        )
+        service_key = self._settings.resolved_supabase_secret_key()
         if not url or not service_key:
             raise RuntimeError(
-                "SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY must be configured."
+                "SUPABASE_URL and SUPABASE_SECRET_KEY must be configured."
             )
         return create_client(url, service_key)
 
@@ -407,12 +406,19 @@ class AuthenticatedUser:
     access_token: str = ""
 
 
+@lru_cache(maxsize=8)
+def _get_jwks_client(jwks_url: str) -> jwt.PyJWKClient:
+    """Return a cached PyJWKClient for a Supabase project's JWKS endpoint."""
+    return jwt.PyJWKClient(jwks_url, cache_keys=True)
+
+
 def decode_supabase_jwt(token: str, settings: Settings) -> AuthenticatedUser:
-    """Validate an HS256 Supabase JWT and return the authenticated user.
+    """Validate a Supabase JWT via JWKS (ES256/RS256) or legacy HS256 secret.
 
     Args:
         token: Raw Bearer JWT string.
-        settings: Application `Settings` containing `supabase_jwt_secret`.
+        settings: Application `Settings` containing `supabase_url` and/or
+            legacy `supabase_jwt_secret`.
 
     Returns:
         `AuthenticatedUser` populated with `user_id`, `email`, and `aal`.
@@ -421,19 +427,54 @@ def decode_supabase_jwt(token: str, settings: Settings) -> AuthenticatedUser:
         HTTPException: With status `401` if verification is unconfigured, the
             signature/audience is invalid, or the `sub` claim is missing.
     """
-    secret = settings.supabase_jwt_secret.get_secret_value().strip()
-    if not secret:
+    try:
+        header = jwt.get_unverified_header(token)
+    except jwt.PyJWTError as exc:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="JWT verification is not configured",
-        )
+            detail="Invalid or expired token",
+        ) from exc
+
+    alg = str(header.get("alg", "")).upper()
+    secret = settings.supabase_jwt_secret.get_secret_value().strip()
+    supabase_url = settings.supabase_url.strip().rstrip("/")
+
     try:
-        payload = jwt.decode(
-            token,
-            secret,
-            algorithms=["HS256"],
-            audience="authenticated",
-        )
+        if alg == "HS256":
+            if not secret:
+                raise HTTPException(
+                    status_code=status.HTTP_401_UNAUTHORIZED,
+                    detail="JWT verification is not configured",
+                )
+            payload = jwt.decode(
+                token,
+                secret,
+                algorithms=["HS256"],
+                audience="authenticated",
+            )
+        elif supabase_url:
+            jwks_url = f"{supabase_url}/auth/v1/.well-known/jwks.json"
+            signing_key = _get_jwks_client(jwks_url).get_signing_key_from_jwt(token)
+            payload = jwt.decode(
+                token,
+                signing_key.key,
+                algorithms=["ES256", "RS256"],
+                audience="authenticated",
+            )
+        elif secret:
+            payload = jwt.decode(
+                token,
+                secret,
+                algorithms=["HS256"],
+                audience="authenticated",
+            )
+        else:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="JWT verification is not configured",
+            )
+    except HTTPException:
+        raise
     except jwt.PyJWTError as exc:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,

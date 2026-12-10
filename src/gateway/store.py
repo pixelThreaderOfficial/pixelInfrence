@@ -107,10 +107,10 @@ class SupabaseGatewayStore:
         with self._lock:
             if self._client is None:
                 url = self._settings.supabase_url.strip()
-                service_key = self._settings.supabase_service_role_key.get_secret_value().strip()
+                service_key = self._settings.resolved_supabase_secret_key()
                 if not url or not service_key:
                     raise RuntimeError(
-                        "Supabase URL and service role key must be configured."
+                        "SUPABASE_URL and SUPABASE_SECRET_KEY must be configured."
                     )
                 self._client = create_client(url, service_key)
         return self._client
