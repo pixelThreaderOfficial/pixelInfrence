@@ -238,6 +238,6 @@ To target a specific provider, include `"provider": "groq"` (or `"gemini"`, `"nv
 
 ```bash
 uv sync
-uv run uvicorn gateway.main:app --reload --port 8000
+uv run main.py
 uv run pytest -v
 ```
