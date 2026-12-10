@@ -60,6 +60,30 @@ async def test_verify_dev_connections_uses_readonly_probes_and_redacts_secrets()
 
 
 @pytest.mark.anyio
+async def test_verify_dev_connections_recognizes_resend_send_only_key() -> None:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            401,
+            json={
+                "statusCode": 401,
+                "name": "restricted_api_key",
+                "message": "This API key is restricted to only send emails.",
+            },
+        )
+
+    settings = Settings(
+        _env_file=None,
+        app_env="development",
+        resend_api_key="re_send_only_123",
+    )
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        results = await verify_dev_connections(settings, client=client)
+
+    assert results["resend"]["status"] == "connected"
+    assert results["resend"]["mode"] == "send_only"
+
+
+@pytest.mark.anyio
 async def test_run_dev_startup_checks_skipped_in_production() -> None:
     called = False
 

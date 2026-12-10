@@ -28,6 +28,14 @@ async def _probe_http(
         resp = await client.get(url, headers=headers)
         if 200 <= resp.status_code < 300:
             return name, {"status": "connected", "http_status": resp.status_code}
+        if name == "resend" and resp.status_code == 401:
+            body_lower = resp.text.lower()
+            if "restricted_api_key" in body_lower or "restricted to only send emails" in body_lower:
+                return name, {
+                    "status": "connected",
+                    "http_status": resp.status_code,
+                    "mode": "send_only",
+                }
         if resp.status_code in {401, 403}:
             return name, {"status": "auth_failed", "http_status": resp.status_code}
         return name, {"status": "error", "http_status": resp.status_code}
@@ -166,7 +174,9 @@ async def run_dev_startup_checks(
         info = results.get(name, {"status": "not_configured"})
         status_str = info.get("status", "unknown")
         if status_str == "connected":
-            logger.info("[dev-check] %-8s -> CONNECTED (HTTP %s)", name, info.get("http_status"))
+            mode = info.get("mode")
+            suffix = "send-only key" if mode == "send_only" else f"HTTP {info.get('http_status')}"
+            logger.info("[dev-check] %-8s -> CONNECTED (%s)", name, suffix)
         elif status_str == "not_configured":
             logger.info("[dev-check] %-8s -> not configured", name)
         else:
