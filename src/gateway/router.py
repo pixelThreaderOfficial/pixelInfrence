@@ -534,7 +534,18 @@ class GatewayRouter:
                 f"No active API keys available for {scope}. Please retry after cooldown."
             )
 
-        content = ai_message.content if isinstance(ai_message.content, str) else str(ai_message.content)
+        raw_content = ai_message.content
+        if isinstance(raw_content, str):
+            content = raw_content
+        elif isinstance(raw_content, list):
+            parts = [
+                str(block["text"])
+                for block in raw_content
+                if isinstance(block, dict) and block.get("type") == "text" and "text" in block
+            ]
+            content = "\n".join(parts) if parts else str(raw_content)
+        else:
+            content = str(raw_content)
         usage = extract_usage(ai_message)
         metrics = extract_metrics(ai_message)
         return ChatCompletionResponse(

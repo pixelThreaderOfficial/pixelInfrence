@@ -51,24 +51,27 @@ def build_chat_model(
     if provider == "groq":
         if effective_max_tokens is not None:
             kwargs["max_tokens"] = effective_max_tokens
+        if not think and "gpt-oss" in model.lower():
+            kwargs["reasoning_effort"] = "low"
+            kwargs["reasoning_format"] = "hidden"
         return ChatGroq(groq_api_key=api_key, **kwargs)
 
     if provider == "gemini":
         if effective_max_tokens is not None:
             # Gemini's LangChain wrapper uses `max_output_tokens` rather than `max_tokens`.
             kwargs["max_output_tokens"] = effective_max_tokens
-        if think:
-            kwargs["include_thoughts"] = True
-        elif "gemini" in model.lower():
-            kwargs["thinking_budget"] = 0
-            kwargs["include_thoughts"] = False
+        if "gemini" in model.lower():
+            if think:
+                kwargs["include_thoughts"] = True
+            else:
+                kwargs["reasoning_effort"] = "minimal"
         return ChatGoogleGenerativeAI(google_api_key=api_key, **kwargs)
 
     if provider == "nvidia":
         if effective_max_tokens is not None:
-            kwargs["max_tokens"] = effective_max_tokens
+            kwargs["max_completion_tokens"] = effective_max_tokens
         kwargs["model_kwargs"] = {
-            "extra_body": {"chat_template_kwargs": {"enable_thinking": bool(think)}}
+            "chat_template_kwargs": {"enable_thinking": bool(think)}
         }
         return ChatNVIDIA(nvidia_api_key=api_key.get_secret_value(), **kwargs)
 

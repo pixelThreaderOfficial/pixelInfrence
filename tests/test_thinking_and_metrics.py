@@ -23,8 +23,7 @@ def test_build_chat_model_disables_thinking_by_default_and_ignores_max_tokens_wh
         max_tokens=200,
         think=False,
     )
-    assert getattr(gemini_off, "thinking_budget", None) == 0
-    assert getattr(gemini_off, "include_thoughts", None) is False
+    assert getattr(gemini_off, "reasoning_effort", None) == "minimal"
     assert getattr(gemini_off, "max_output_tokens", None) == 200
 
     gemini_on = build_chat_model(
@@ -44,7 +43,7 @@ def test_build_chat_model_disables_thinking_by_default_and_ignores_max_tokens_wh
         max_tokens=200,
         think=False,
     )
-    assert nvidia_off.model_kwargs["extra_body"]["chat_template_kwargs"]["enable_thinking"] is False
+    assert nvidia_off.model_kwargs["chat_template_kwargs"]["enable_thinking"] is False
     assert getattr(nvidia_off, "max_tokens", None) == 200
 
     nvidia_on = build_chat_model(
@@ -54,7 +53,7 @@ def test_build_chat_model_disables_thinking_by_default_and_ignores_max_tokens_wh
         max_tokens=200,
         think=True,
     )
-    assert nvidia_on.model_kwargs["extra_body"]["chat_template_kwargs"]["enable_thinking"] is True
+    assert nvidia_on.model_kwargs["chat_template_kwargs"]["enable_thinking"] is True
     assert getattr(nvidia_on, "max_tokens", None) != 200
 
 
