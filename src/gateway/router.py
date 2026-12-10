@@ -102,6 +102,8 @@ class KeyPoolManager:
         self._lock = threading.Lock()
         self._provider_cursor = 0
         self._key_cursors: dict[str, int] = {p: 0 for p in SUPPORTED_PROVIDERS}
+        self._model_cursors: dict[str, int] = {p: 0 for p in SUPPORTED_PROVIDERS}
+        self._model_cooldowns: dict[tuple[str, int, str], float] = {}
         self._slots: dict[str, list[KeySlot]] = {
             provider: [
                 KeySlot(provider=provider, index=idx, secret=secret)
@@ -117,40 +119,124 @@ class KeyPoolManager:
                 if slot.cooldown_until > 0.0 and now >= slot.cooldown_until:
                     slot.cooldown_until = 0.0
                     changed = True
+        expired_models = [
+            key for key, until in self._model_cooldowns.items() if now >= until
+        ]
+        for key in expired_models:
+            del self._model_cooldowns[key]
+            changed = True
         return changed
+
+    def _is_pair_active_locked(self, slot: KeySlot, model: str, now: float) -> bool:
+        if slot.cooldown_until > now:
+            return False
+        return self._model_cooldowns.get((slot.provider, slot.index, model), 0.0) <= now
+
+    def _is_slot_in_cooldown_locked(self, slot: KeySlot, now: float) -> bool:
+        if slot.cooldown_until > now:
+            return True
+        models = self._settings.provider_models_for(slot.provider)
+        return bool(models) and all(
+            self._model_cooldowns.get((slot.provider, slot.index, m), 0.0) > now
+            for m in models
+        )
 
     def _counts_locked(self, now: float) -> dict[str, dict[str, int]]:
         counts: dict[str, dict[str, int]] = {}
         for provider in SUPPORTED_PROVIDERS:
             slots = self._slots[provider]
-            cooldown = sum(1 for slot in slots if slot.cooldown_until > now)
+            cooldown = sum(
+                1 for slot in slots if self._is_slot_in_cooldown_locked(slot, now)
+            )
             active = len(slots) - cooldown
             counts[provider] = {"active": active, "cooldown": cooldown}
         return counts
 
-    def _pick_key_for_provider_locked(
+    def _pick_route_for_provider_locked(
         self,
         provider: ProviderName,
         now: float,
-        excluded: set[tuple[str, int]],
-    ) -> KeySlot | None:
+        requested_model: str | None,
+        excluded: set[tuple[Any, ...]],
+    ) -> tuple[KeySlot, str] | None:
         slots = self._slots[provider]
         if not slots:
             return None
-        total = len(slots)
-        start = self._key_cursors[provider] % total
-        for offset in range(total):
-            idx = (start + offset) % total
-            slot = slots[idx]
-            if slot.cooldown_until <= now and (provider, slot.index) not in excluded:
-                self._key_cursors[provider] = (idx + 1) % total
-                return slot
+        models = (
+            [requested_model]
+            if requested_model
+            else self._settings.provider_models_for(provider)
+        )
+        total_keys = len(slots)
+        total_models = len(models)
+        start_key = self._key_cursors[provider] % total_keys
+        start_model = self._model_cursors[provider] % total_models
+
+        # Advance across (key, model) pairs so both keys and models rotate evenly.
+        for step in range(total_keys * total_models):
+            k_idx = (start_key + step) % total_keys
+            m_idx = (start_model + step) % total_models
+            slot = slots[k_idx]
+            model = models[m_idx]
+            if (provider, slot.index) in excluded or (
+                provider,
+                slot.index,
+                model,
+            ) in excluded:
+                continue
+            if self._is_pair_active_locked(slot, model, now):
+                self._key_cursors[provider] = (k_idx + 1) % total_keys
+                if not requested_model:
+                    self._model_cursors[provider] = (m_idx + 1) % total_models
+                return slot, model
         return None
+
+    def select_route(
+        self,
+        pinned_provider: ProviderName | None = None,
+        requested_model: str | None = None,
+        excluded: set[tuple[Any, ...]] | None = None,
+    ) -> tuple[KeySlot, str] | None:
+        """Select the next eligible `(KeySlot, model)` pair using round-robin balancing.
+
+        Args:
+            pinned_provider: Optional provider name to restrict selection to.
+            requested_model: Optional explicit model override requested by caller.
+            excluded: Set of `(provider, key_index)` or `(provider, key_index, model)`
+                tuples already attempted in the current request.
+
+        Returns:
+            A `(KeySlot, model)` tuple if an eligible pair is active, else `None`.
+        """
+        excluded_set: set[tuple[Any, ...]] = excluded or set()
+        with self._lock:
+            now = self._clock()
+            expired_changed = self._expire_elapsed_locked(now)
+            if expired_changed and self._on_change is not None:
+                self._on_change(self._counts_locked(now))
+
+            if pinned_provider is not None:
+                return self._pick_route_for_provider_locked(
+                    pinned_provider, now, requested_model, excluded_set
+                )
+
+            num_providers = len(SUPPORTED_PROVIDERS)
+            start_provider = self._provider_cursor % num_providers
+            for offset in range(num_providers):
+                p_idx = (start_provider + offset) % num_providers
+                provider = SUPPORTED_PROVIDERS[p_idx]
+                picked = self._pick_route_for_provider_locked(
+                    provider, now, requested_model, excluded_set
+                )
+                if picked is not None:
+                    self._provider_cursor = (p_idx + 1) % num_providers
+                    return picked
+            return None
 
     def select_next(
         self,
         pinned_provider: ProviderName | None = None,
-        excluded: set[tuple[str, int]] | None = None,
+        excluded: set[tuple[Any, ...]] | None = None,
     ) -> KeySlot | None:
         """Select the next eligible active `KeySlot` using round-robin balancing.
 
@@ -163,49 +249,41 @@ class KeyPoolManager:
             An active `KeySlot` if one is available, or `None` when all eligible
             keys are in cooldown or unconfigured.
         """
-        excluded_set = excluded or set()
-        with self._lock:
-            now = self._clock()
-            expired_changed = self._expire_elapsed_locked(now)
-            if expired_changed and self._on_change is not None:
-                self._on_change(self._counts_locked(now))
+        picked = self.select_route(pinned_provider=pinned_provider, excluded=excluded)
+        return picked[0] if picked is not None else None
 
-            if pinned_provider is not None:
-                return self._pick_key_for_provider_locked(
-                    pinned_provider, now, excluded_set
-                )
-
-            num_providers = len(SUPPORTED_PROVIDERS)
-            start_provider = self._provider_cursor % num_providers
-            for offset in range(num_providers):
-                p_idx = (start_provider + offset) % num_providers
-                provider = SUPPORTED_PROVIDERS[p_idx]
-                slot = self._pick_key_for_provider_locked(provider, now, excluded_set)
-                if slot is not None:
-                    self._provider_cursor = (p_idx + 1) % num_providers
-                    return slot
-            return None
-
-    def mark_cooldown(self, provider: ProviderName, key_index: int) -> None:
-        """Place the specified key into temporary cooldown and notify listeners.
+    def mark_cooldown(
+        self,
+        provider: ProviderName,
+        key_index: int,
+        model: str | None = None,
+    ) -> None:
+        """Place a key or `(key, model)` pair into temporary cooldown.
 
         Args:
             provider: Upstream provider identifier.
-            key_index: Zero-based index of the key slot to cool down.
+            key_index: Zero-based index of the key slot.
+            model: Optional model name; when provided, only `(provider, key_index, model)`
+                is cooled down so the same key can continue serving other models.
         """
         with self._lock:
             now = self._clock()
             self._expire_elapsed_locked(now)
             slots = self._slots.get(provider, [])
             if 0 <= key_index < len(slots):
-                slots[key_index].cooldown_until = now + self._cooldown_seconds
+                if model:
+                    self._model_cooldowns[(provider, key_index, model)] = (
+                        now + self._cooldown_seconds
+                    )
+                else:
+                    slots[key_index].cooldown_until = now + self._cooldown_seconds
             if self._on_change is not None:
                 self._on_change(self._counts_locked(now))
 
     def has_active_cooldowns(self) -> bool:
-        """Return True if any slot currently has a non-zero cooldown timestamp."""
+        """Return True if any slot or `(slot, model)` pair currently has a cooldown."""
         with self._lock:
-            return any(
+            return bool(self._model_cooldowns) or any(
                 slot.cooldown_until > 0.0
                 for slots in self._slots.values()
                 for slot in slots
@@ -230,13 +308,26 @@ class KeyPoolManager:
             self._expire_elapsed_locked(now)
             snapshot: dict[str, list[dict[str, Any]]] = {}
             for provider in SUPPORTED_PROVIDERS:
+                models = self._settings.provider_models_for(provider)
                 snapshot[provider] = [
                     {
                         "index": slot.index,
-                        "status": "cooldown" if slot.cooldown_until > now else "active",
+                        "status": (
+                            "cooldown"
+                            if self._is_slot_in_cooldown_locked(slot, now)
+                            else "active"
+                        ),
                         "cooldown_remaining_seconds": round(
                             max(0.0, slot.cooldown_until - now), 1
                         ),
+                        "models": {
+                            m: (
+                                "cooldown"
+                                if not self._is_pair_active_locked(slot, m, now)
+                                else "active"
+                            )
+                            for m in models
+                        },
                     }
                     for slot in self._slots[provider]
                 ]
@@ -255,7 +346,7 @@ class RouterState(TypedDict):
     selected_key_index: int | None
     selected_secret: SecretStr | None
     selected_model: str | None
-    attempted_keys: list[tuple[str, int]]
+    attempted_keys: list[tuple[str, int, str]]
     exhausted: bool
     ai_message: BaseMessage | None
     error: str | None
@@ -293,10 +384,15 @@ class GatewayRouter:
         return graph.compile()
 
     def _select_route_node(self, state: RouterState) -> dict[str, Any]:
-        excluded = set(state.get("attempted_keys", []))
+        excluded: set[tuple[Any, ...]] = set(state.get("attempted_keys", []))
         pinned = state.get("pinned_provider")
-        slot = self._key_pool.select_next(pinned_provider=pinned, excluded=excluded)
-        if slot is None:
+        requested_model = state.get("requested_model")
+        picked = self._key_pool.select_route(
+            pinned_provider=pinned,
+            requested_model=requested_model,
+            excluded=excluded,
+        )
+        if picked is None:
             return {
                 "selected_provider": None,
                 "selected_key_index": None,
@@ -304,9 +400,7 @@ class GatewayRouter:
                 "selected_model": None,
                 "exhausted": True,
             }
-        model_name = state.get("requested_model") or self._settings.default_model_for(
-            slot.provider
-        )
+        slot, model_name = picked
         return {
             "selected_provider": slot.provider,
             "selected_key_index": slot.index,
@@ -326,7 +420,7 @@ class GatewayRouter:
         assert provider is not None and key_index is not None and secret is not None and model_name is not None
 
         attempted = list(state.get("attempted_keys", []))
-        attempted.append((provider, key_index))
+        attempted.append((provider, key_index, model_name))
 
         try:
             llm = self._model_factory(
@@ -345,11 +439,12 @@ class GatewayRouter:
         except Exception as exc:
             redacted_msg = redact_text(str(exc), self._settings)
             if is_retryable_provider_error(exc):
-                self._key_pool.mark_cooldown(provider, key_index)
+                self._key_pool.mark_cooldown(provider, key_index, model=model_name)
                 logger.warning(
-                    "Provider %s key[%d] hit retryable error (%s); placed in cooldown",
+                    "Provider %s key[%d] model=%s hit retryable error (%s); placed in cooldown",
                     provider,
                     key_index,
+                    model_name,
                     redacted_msg,
                 )
                 return {

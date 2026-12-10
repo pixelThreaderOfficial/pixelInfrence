@@ -109,6 +109,10 @@ class Settings(BaseSettings):
     gemini_default_model: str = "gemini-2.5-flash"
     nvidia_default_model: str = "nvidia/llama-3.1-nemotron-70b-instruct"
 
+    groq_models: Annotated[list[str], NoDecode] = Field(default_factory=list)
+    gemini_models: Annotated[list[str], NoDecode] = Field(default_factory=list)
+    nvidia_models: Annotated[list[str], NoDecode] = Field(default_factory=list)
+
     app_env: str = "development"
     log_level: str = "INFO"
     debug_log_buffer_size: int = Field(default=500, ge=50, le=5000)
@@ -131,6 +135,16 @@ class Settings(BaseSettings):
             combined = _extract_raw_keys(raw_primary)
             combined.extend(_collect_indexed_env_keys(indexed_prefix))
             updated[field_name] = _deduplicate_secret_keys(combined)
+
+        for model_field in ("groq_models", "gemini_models", "nvidia_models"):
+            raw_models = _extract_raw_keys(updated.get(model_field))
+            seen_models: set[str] = set()
+            deduped_models: list[str] = []
+            for m in raw_models:
+                if m not in seen_models:
+                    seen_models.add(m)
+                    deduped_models.append(m)
+            updated[model_field] = deduped_models
         return updated
 
     def provider_key_counts(self) -> dict[str, int]:
@@ -141,6 +155,34 @@ class Settings(BaseSettings):
             "nvidia": len(self.nvidia_api_keys),
         }
 
+    def provider_models_for(self, provider: str) -> list[str]:
+        """Return the ordered list of rotatable models for a supported provider.
+
+        Args:
+            provider: Provider identifier (`groq`, `gemini`, or `nvidia`).
+
+        Returns:
+            Configured `*_models` list if non-empty, otherwise a single-item
+            list containing `*_default_model`.
+
+        Raises:
+            ValueError: If `provider` is unsupported.
+        """
+        models_map = {
+            "groq": self.groq_models,
+            "gemini": self.gemini_models,
+            "nvidia": self.nvidia_models,
+        }
+        defaults_map = {
+            "groq": self.groq_default_model,
+            "gemini": self.gemini_default_model,
+            "nvidia": self.nvidia_default_model,
+        }
+        if provider not in models_map:
+            raise ValueError(f"Unsupported provider: {provider!r}")
+        configured = list(models_map[provider])
+        return configured if configured else [defaults_map[provider]]
+
     def default_model_for(self, provider: str) -> str:
         """Return the configured default model name for a supported provider.
 
@@ -148,19 +190,12 @@ class Settings(BaseSettings):
             provider: Provider identifier (`groq`, `gemini`, or `nvidia`).
 
         Returns:
-            Default model name string configured for `provider`.
+            First configured model for `provider` (from `*_models` or `*_default_model`).
 
         Raises:
             ValueError: If `provider` is unsupported.
         """
-        mapping = {
-            "groq": self.groq_default_model,
-            "gemini": self.gemini_default_model,
-            "nvidia": self.nvidia_default_model,
-        }
-        if provider not in mapping:
-            raise ValueError(f"Unsupported provider: {provider!r}")
-        return mapping[provider]
+        return self.provider_models_for(provider)[0]
 
     def provider_keys_for(self, provider: str) -> list[SecretStr]:
         """Return a copy of the `SecretStr` API key list for a supported provider.
