@@ -410,3 +410,155 @@ def test_dashboard_html_includes_rate_limit_config_sheet() -> None:
     ):
         assert hook in html
     assert "inner" + "HTML" not in html
+
+
+@pytest.mark.anyio
+async def test_hundred_apps_concurrent_burst_under_global_and_per_user_limits() -> None:
+    store = InMemoryGatewayStore()
+    u1_keys: list[str] = []
+    u2_keys: list[str] = []
+    for i in range(50):
+        k1 = f"gw_u1_app_{i:02d}_secret_token_1234"
+        k2 = f"gw_u2_app_{i:02d}_secret_token_1234"
+        store.create_api_key(user_id="u1", name=f"u1-app-{i}", key_prefix=k1[:10], key_hash=hash_token(k1))
+        store.create_api_key(user_id="u2", name=f"u2-app-{i}", key_prefix=k2[:10], key_hash=hash_token(k2))
+        u1_keys.append(k1)
+        u2_keys.append(k2)
+
+    app = create_app(
+        settings=_make_settings(
+            global_rate_limit_per_min=50,
+            per_user_rate_limit_per_min=30,
+            max_concurrent_requests=25,
+        ),
+        model_factory=_fake_model_factory(delay_seconds=0.01),
+        store=store,
+    )
+
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        async def _call(token: str, idx: int) -> tuple[str, httpx.Response]:
+            resp = await client.post(
+                "/v1/chat/completions",
+                headers={"Authorization": f"Bearer {token}"},
+                json={"messages": [{"role": "user", "content": f"ping {idx}"}]},
+            )
+            return ("u1" if token.startswith("gw_u1_") else "u2", resp)
+
+        tasks = [_call(k, i) for i, k in enumerate(u1_keys + u2_keys)]
+        results = await asyncio.gather(*tasks)
+
+    assert len(results) == 100
+    status_codes = [r.status_code for _, r in results]
+    assert all(code in (200, 429, 503) for code in status_codes)
+
+    u1_ok = sum(1 for u, r in results if u == "u1" and r.status_code == 200)
+    u2_ok = sum(1 for u, r in results if u == "u2" and r.status_code == 200)
+    assert u1_ok <= 30
+    assert u2_ok <= 30
+    assert (u1_ok + u2_ok) <= 50
+
+    rate_limited = [r for _, r in results if r.status_code == 429]
+    assert len(rate_limited) >= 1
+    for resp in rate_limited:
+        assert "Retry-After" in resp.headers
+        assert "X-RateLimit-Limit" in resp.headers
+
+
+def test_live_rate_limit_toggle_off_allows_burst_and_re_enable_enforces() -> None:
+    store = InMemoryGatewayStore()
+    api_key = "gw_toggle_test_key_123456"
+    store.create_api_key(user_id="user-1", name="toggle-app", key_prefix=api_key[:10], key_hash=hash_token(api_key))
+
+    app = create_app(
+        settings=_make_settings(
+            rate_limits_enabled=True,
+            per_user_rate_limit_per_min=1,
+            global_rate_limit_per_min=10,
+        ),
+        model_factory=_fake_model_factory(),
+        store=store,
+    )
+    client = TestClient(app)
+    aal2 = _make_jwt(user_id="user-1", aal="aal2")
+
+    # Exhaust limit of 1
+    assert client.post(
+        "/v1/chat/completions",
+        headers={"Authorization": f"Bearer {api_key}"},
+        json={"messages": [{"role": "user", "content": "1"}]},
+    ).status_code == 200
+    assert client.post(
+        "/v1/chat/completions",
+        headers={"Authorization": f"Bearer {api_key}"},
+        json={"messages": [{"role": "user", "content": "2"}]},
+    ).status_code == 429
+
+    # Disable rate limits live via PUT /config/rate-limits
+    put_off = client.put(
+        "/config/rate-limits",
+        headers={"Authorization": f"Bearer {aal2}"},
+        json={
+            "enabled": False,
+            "global_rpm": 10,
+            "per_user_rpm": 1,
+            "max_concurrent": 50,
+        },
+    )
+    assert put_off.status_code == 200
+    assert put_off.json()["enabled"] is False
+
+    # Now completions succeed immediately
+    assert client.post(
+        "/v1/chat/completions",
+        headers={"Authorization": f"Bearer {api_key}"},
+        json={"messages": [{"role": "user", "content": "3"}]},
+    ).status_code == 200
+
+    # Re-enable with limit 1 -> enforced again immediately
+    put_on = client.put(
+        "/config/rate-limits",
+        headers={"Authorization": f"Bearer {aal2}"},
+        json={
+            "enabled": True,
+            "global_rpm": 10,
+            "per_user_rpm": 1,
+            "max_concurrent": 50,
+        },
+    )
+    assert put_on.status_code == 200
+    assert client.post(
+        "/v1/chat/completions",
+        headers={"Authorization": f"Bearer {api_key}"},
+        json={"messages": [{"role": "user", "content": "4"}]},
+    ).status_code == 429
+
+
+def test_snapshot_timeseries_reflects_live_completions_and_rate_limit_utilization() -> None:
+    store = InMemoryGatewayStore()
+    api_key = "gw_snap_live_key_123456"
+    store.create_api_key(user_id="user-1", name="snap-app", key_prefix=api_key[:10], key_hash=hash_token(api_key))
+
+    app = create_app(
+        settings=_make_settings(per_user_rate_limit_per_min=5, global_rate_limit_per_min=10),
+        model_factory=_fake_model_factory(),
+        store=store,
+    )
+    client = TestClient(app)
+
+    for i in range(2):
+        r = client.post(
+            "/v1/chat/completions",
+            headers={"Authorization": f"Bearer {api_key}"},
+            json={"messages": [{"role": "user", "content": f"hi {i}"}]},
+        )
+        assert r.status_code == 200
+
+    aal2 = _make_jwt(user_id="user-1", aal="aal2")
+    snap = client.get("/snapshot/data", headers={"Authorization": f"Bearer {aal2}"})
+    assert snap.status_code == 200
+    body = snap.json()
+    assert body["rate_limits"]["global_used"] == 2
+    assert body["rate_limits"]["user_used"] == 2
+    assert sum(b["requests"] for b in body["timeseries"]) == 2
+    assert sum(b["tokens"] for b in body["timeseries"]) == 16

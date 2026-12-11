@@ -94,4 +94,14 @@
 **Plans:** 1 plan
 
 Plans:
-- [ ] 08-01-PLAN.md — Authenticated `/docs` Documentation Portal and `/docs/data` API
+- [x] 08-01-PLAN.md — Authenticated `/docs` Documentation Portal and `/docs/data` API
+
+### Phase 9: Global & Per-User Rate Limits, Concurrent Routing & Snapshot Time-Series
+**Goal:** Add global and per-user rate limiting (shared across all 100s of API keys per user), harden concurrent request routing in the single Docker container, add a `/dashboard` Config slide-over sheet to configure rate limits, and render a Requests-vs-Time graph on `/snapshot`.
+**UI hint**: yes
+**Depends on:** Phase 8
+**Plans:** 2 plans
+
+Plans:
+- [ ] 09-01-PLAN.md — Backend Global/Per-User Rate Limits, Concurrency Hardening, Persistent Config & `/snapshot/data` Time-Series
+- [ ] 09-02-PLAN.md — Dashboard Config Slide-Over Sheet & Snapshot Pure SVG Requests-vs-Time Graph
