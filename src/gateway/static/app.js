@@ -229,7 +229,9 @@
     }
   }
 
-  function highlightCode(code, langKey) {
+  function highlightCode(code, langKey, options) {
+    const opts = options || {};
+    const showLineNumbers = opts.lineNumbers !== false;
     const frag = document.createDocumentFragment();
     const lang = String(langKey || "").toLowerCase();
     const normalized =
@@ -243,12 +245,33 @@
 
     const lines = String(code || "").split("\n");
     lines.forEach(function (line, idx) {
-      highlightLine(frag, line, normalized);
-      if (idx < lines.length - 1) {
-        frag.appendChild(document.createTextNode("\n"));
+      if (showLineNumbers) {
+        const row = document.createElement("div");
+        row.className = "code-line";
+
+        const ln = document.createElement("span");
+        ln.className = "code-ln";
+        ln.textContent = String(idx + 1);
+        row.appendChild(ln);
+
+        const textEl = document.createElement("span");
+        textEl.className = "code-text";
+        highlightLine(textEl, line, normalized);
+        row.appendChild(textEl);
+
+        frag.appendChild(row);
+      } else {
+        highlightLine(frag, line, normalized);
+        if (idx < lines.length - 1) {
+          frag.appendChild(document.createTextNode("\n"));
+        }
       }
     });
     return frag;
+  }
+
+  function clearAlert(element) {
+    setStatus(element, "", "info");
   }
 
   window.GatewayUI = {
@@ -256,9 +279,13 @@
     getSession: getSession,
     setSession: setSession,
     clearSession: clearSession,
+    clearToken: clearSession,
     requireAuth: requireAuth,
     escapeHtml: escapeHtml,
     setStatus: setStatus,
+    showAlert: setStatus,
+    hideAlert: clearAlert,
+    clearAlert: clearAlert,
     renderQrCode: renderQrCode,
     apiFetch: apiFetch,
     highlightCode: highlightCode,

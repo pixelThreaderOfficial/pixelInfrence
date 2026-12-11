@@ -1,99 +1,69 @@
 # Design Booklet — LLM Inference Gateway
 
-> **Memory Rule:** Every new page, modal, card, table, or UI component in this project MUST follow this Design Booklet. Do not invent ad-hoc styles, unlayered flat greys, or unhighlighted `<pre>` blocks.
+> **Memory Rule:** Every UI page, modal, card, table, and code block in this project MUST follow this Design Booklet.
 
 ---
 
-## 1. Visual Identity & Aesthetic Direction
+## 1. Visual Philosophy (Linear / Stripe / Notion Craft)
 
-- **Character:** `exact, calm, technical, SOTA` — inspired by Linear, Vercel, Stripe Docs, and Raycast.
-- **World:** Precision developer instrument panel & technical manual.
-- **Core Principle:** Quiet chrome, crisp surface depth, generous whitespace, and purposeful color ONLY where it carries semantic meaning or syntax clarity.
-- **CSP Invariant:** All CSS, JS, and SVG assets are strictly self-hosted (`default-src 'self'`). Never reference external Google Fonts, CDN scripts, or external stylesheets.
+- **Character:** `exact, architectural, calm, fast` — built for engineers who live in terminals and docs.
+- **No Gradients Everywhere:** Never wash backgrounds in purple/blue neon blobs or gradient cards. Depth comes from **4 deliberate obsidian surface steps**, **hairline borders**, and **machined top-edge specular highlights** (`inset 0 1px 0 rgba(255,255,255,0.045)`).
+- **Double-Bezel Hardware Housing:** High-focus surfaces (auth cards, command palette, code workbenches) use nested concentric radii (`outer radius = inner radius + padding`).
 
 ---
 
-## 2. Color System (Layered Obsidian & Zinc Ramp)
+## 2. Typography (Google Fonts)
 
-Never use flat `#000` or muddy `#1e293b` everywhere. Depth comes from **4 distinct surface tiers** + **hairline borders** + **subtle top-edge inner highlights**:
+- **CSP Allowance:** `style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com;`
+- **UI & Headings:** `'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif` (weights `400`, `500`, `600`, `700`). Headings use tight negative tracking (`-0.025em`). Prose line length capped at `72ch`.
+- **Code, Endpoints, KPIs & Keycaps:** `'JetBrains Mono', ui-monospace, SFMono-Regular, monospace` (weights `400`, `500`).
+- **Numbers:** Always `font-variant-numeric: tabular-nums` on counts, tokens, latency, status codes, line numbers, and timestamps.
 
-| Token | Value | Usage |
+---
+
+## 3. Color System (60-30-10 Monochrome + Single Signal)
+
+| Token | Hex / Value | Role |
 |---|---|---|
-| `--bg-canvas` | `#09090b` | Root viewport canvas (subtle radial ambient + dot grid on auth pages) |
-| `--bg-surface` | `#111115` | Primary cards, sidebar, topbar |
-| `--bg-elevated` | `#18181e` | Hover states, active nav pills, secondary buttons, table headers |
-| `--bg-inset` | `#0c0c10` | Inputs, code block bodies, inset callout wells |
-| `--border-subtle` | `rgba(255, 255, 255, 0.08)` | Default 1px card/panel hairlines |
-| `--border-strong` | `rgba(255, 255, 255, 0.14)` | Interactive hover borders, active inputs |
-| `--inner-highlight` | `inset 0 1px 0 rgba(255, 255, 255, 0.04)` | Top-edge bevel on elevated cards |
+| `--bg-canvas` | `#0A0B0D` | Root viewport canvas (no pure `#000` halation, no gradient noise) |
+| `--bg-surface` | `#111216` | Primary cards, sidebars, reading containers |
+| `--bg-elevated` | `#17191F` | Table headers, hover surfaces, secondary controls |
+| `--bg-inset` | `#0C0D10` | Inputs, code block bodies, inset callout wells |
+| `--border-subtle` | `rgba(255, 255, 255, 0.065)` | Default 1px hairline dividers |
+| `--border-strong` | `rgba(255, 255, 255, 0.12)` | Interactive hover borders & active housings |
+| `--inner-highlight` | `inset 0 1px 0 rgba(255, 255, 255, 0.045)` | Specular top bevel |
+| `--text-primary` | `#F3F4F6` | Headings, active labels, KPI numbers |
+| `--text-secondary` | `#9CA3AF` | Body copy, descriptions, table cells |
+| `--text-muted` | `#6B7280` | Meta, timestamps, keycaps, line numbers |
+| `--accent` | `#5E6AD2` (hover `#707CE0`) | **Single accent (<10% pixels):** primary CTAs, active nav bar, focus rings |
 
-### Text Hierarchy (3 Roles)
-| Token | Value | Usage |
-|---|---|---|
-| `--text-primary` | `#f4f4f5` | Headings, active nav labels, primary figures |
-| `--text-secondary` | `#a1a1aa` | Body copy, descriptions, table cells |
-| `--text-muted` | `#71717a` | Metadata, timestamps, keycaps, placeholders |
-
-### Accent & Semantic Tokens
-| Token | Value | Usage |
-|---|---|---|
-| `--accent` | `#6366f1` (hover `#818cf8`) | Primary CTA, active tab underline/pill, focus rings (`rgba(99,102,241,0.22)`) |
-| `--success` | `#22c55e` (bg `rgba(34,197,94,0.12)`) | `200 OK`, active keys, `GET` / healthy status |
-| `--info` | `#38bdf8` (bg `rgba(56,189,248,0.12)`) | `POST` method, info callouts, AAL2 pills |
-| `--warning` | `#f59e0b` (bg `rgba(245,158,11,0.12)`) | Cooldowns, `429` rate limits, caution callouts |
-| `--danger` | `#ef4444` (bg `rgba(239,68,68,0.12)`) | `DELETE` method, `4xx/5xx` errors, revoke actions |
+### Semantic Status Tokens (Toned for Dark Surfaces)
+- **Success / GET / Active:** `#34D399` (`rgba(52, 211, 153, 0.10)`)
+- **Info / POST / AAL2:** `#60A5FA` (`rgba(96, 165, 250, 0.10)`)
+- **Warning / Cooldown / 429:** `#FBBF24` (`rgba(251, 191, 36, 0.10)`)
+- **Danger / DELETE / Error:** `#F87171` (`rgba(248, 113, 113, 0.10)`)
 
 ---
 
-## 3. Typography & Spacing (4px Grid)
+## 4. Purposeful Motion Philosophy (Kowalski / Freiberg)
 
-- **UI Font:** `Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`
-- **Mono Font:** `"JetBrains Mono", "Fira Code", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace`
-- **Weights:** `400` (body), `500` (labels/nav/buttons), `600` (headings/KPI figures). Never `700–900`.
-- **Numbers:** Always `font-variant-numeric: tabular-nums` on counts, tokens, latency, status codes, and timestamps.
-- **Spacing Scale:** Strictly multiples of `4px` (`4, 8, 12, 16, 20, 24, 32, 40`).
-  - Sidebar width: `264px`, padding `16px`, nav row height `34px`, gap `2px–4px`.
-  - Cards: `20px–24px` padding, `12px` radius (`--radius-lg`).
-  - Controls (buttons, inputs, tabs): `8px` radius (`--radius-md`), `36px–40px` height.
-  - Keycaps & badges: `6px` radius (`--radius-sm`).
+- **Frequency Dictates Motion:** High-velocity actions (fuzzy search typing, sidebar filtering, dropdown toggles) respond **immediately** (`0ms–120ms`). Motion never delays work.
+- **Where Motion Earns Its Place:**
+  - **Cross-Page View Transitions:** `@view-transition { navigation: auto; }` (`160ms cubic-bezier(0.22, 1, 0.36, 1)` opacity + `3px` vertical settle).
+  - **Command Palette (`⌘K`):** `130ms` `scale(0.985) translateY(-4px)` -> `scale(1) translateY(0)`.
+  - **Tactile Feedback:** Buttons press with `transform: scale(0.98)`; Copy button morphs icon + `"Copied"` state cleanly.
+- **Performance Rule:** Animate ONLY `transform` and `opacity` (plus `background-color`, `border-color`, `color`). Never `transition-all`. Always honor `prefers-reduced-motion: reduce`.
 
 ---
 
-## 4. Syntax-Highlighted Code Blocks (Mandatory)
+## 5. Syntax-Highlighted Code Workbench (Mandatory)
 
-Never render raw monochrome `<pre>` blocks. Every code block MUST:
-1. Use a dedicated header bar (`#14141a`) with language label + optional filename/endpoint + one-click `Copy` button (`"Copied"` feedback, no exclamation marks).
-2. Render inside an inset `#0c0c10` well with `13px` mono font, `1.65` line-height, and `16px` padding.
-3. Tokenize syntax safely via `GatewayUI.highlightCode(code, lang)` (DOM `createElement` + `textContent`, **zero `innerHTML`**) using these token classes:
-   - `.tok-keyword` (`#c4b5fd`) — `import`, `from`, `const`, `await`, `async`, `return`, `def`, `curl`
-   - `.tok-string` (`#86efac`) — quoted strings & URLs
-   - `.tok-key` (`#7dd3fc`) — JSON keys, CLI flags (`-X`, `-H`, `-d`), object properties
-   - `.tok-number` (`#fdba74`) — numbers, `true`, `false`, `null`, `None`
-   - `.tok-method` (`#f472b6`) — HTTP methods (`GET`, `POST`, `DELETE`) & function calls
-   - `.tok-comment` (`#71717a`) — `# ...` and `// ...` comments
+- Every code block renders via `GatewayUI.highlightCode(code, lang, { lineNumbers: true })` (DOM `createElement` + `textContent`, **zero `innerHTML`**):
+  - `.tok-keyword` (`#C084FC`), `.tok-string` (`#6EE7B7`), `.tok-key` (`#7DD3FC`), `.tok-number` (`#FDBA74`), `.tok-method` (`#F472B6`), `.tok-comment` (`#525866`), `.code-ln` (`#3F4451`, `user-select: none`).
 
 ---
 
-## 5. Multi-View Documentation & Navigation Architecture
+## 6. Unified Shell & Multi-View `/docs`
 
-- **Never dump all documentation onto one giant scrolling page.**
-- `/docs` uses a **3-column SOTA Docs Shell**:
-  1. **Left Sidebar (`264px`, sticky):** Fuzzy search (`/` shortcut, `Esc` clear, `Enter` jump), categorized section navigation (clicking switches the active view via `#section-id` hash), and live provider slot status dots.
-  2. **Center Reading Canvas (`max-width: 820px`):** Breadcrumb, single active section page, callouts, endpoint cards, parameter tables, syntax-highlighted tabbed code workbench, and **Previous / Next** page footer navigation.
-  3. **Right "On this page" Rail (`200px`, sticky):** Sub-headings and endpoints for the currently active section.
-- **Unified App Topbar:** Every authenticated page (`/dashboard`, `/snapshot`, `/debug`, `/docs`) shares the exact same topbar height, brand mark, pill navigation (with `.active` highlight on the current route), and `Sign Out` button.
-
----
-
-## 6. Motion & Page Transitions
-
-- **Cross-Document MPA Transitions:** `@view-transition { navigation: auto; }` with `::view-transition-old(root)` / `::view-transition-new(root)` (`200ms cubic-bezier(0.22, 1, 0.36, 1)`).
-- **In-Page View Transitions:** Section switches, tab switches, and search results animate with `opacity` + `translateY(6px)` over `180ms cubic-bezier(0.22, 1, 0.36, 1)`.
-- **Discipline:** Transition only named GPU-composited properties (`opacity`, `transform`, `background-color`, `border-color`, `color`). Never `transition-all`. Always respect `@media (prefers-reduced-motion: reduce)`.
-
----
-
-## 7. Security & DOM Safety Invariant
-
-- Never use `innerHTML`, `outerHTML`, or `insertAdjacentHTML` with dynamic data.
-- Build all dynamic DOM nodes with `document.createElement`, `textContent`, and `replaceChildren`.
+- **Top Header (`56px` sticky):** Brand mark + title + segmented horizontal nav (`Dashboard`, `Snapshot`, `Debug`, `Docs`) with active bottom indicator + utility actions.
+- **Multi-View `/docs`:** 3-column workspace (`256px` categorized sidebar + `780px` reading canvas with live snippet personalizer, parameter rows, line-numbered code workbench, Prev/Next cards + `208px` right "On this page" `IntersectionObserver` scroll-spy) + `⌘K` fuzzy Command Palette.

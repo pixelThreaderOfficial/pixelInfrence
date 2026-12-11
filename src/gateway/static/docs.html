@@ -4,40 +4,52 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Documentation — LLM Inference Gateway</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%235e6ad2' stroke-width='2'%3E%3Cpath d='M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/static/styles.css">
 </head>
 <body>
-  <div class="docs-shell">
-    <header class="topbar">
-      <div class="topbar-left">
+  <header class="app-header">
+    <div class="app-header-inner">
+      <div class="header-brand">
         <div class="brand-mark" aria-hidden="true">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
             <path d="M12 2L2 7l10 5 10-5-10-5z"/>
             <path d="M2 17l10 5 10-5"/>
             <path d="M2 12l10 5 10-5"/>
           </svg>
         </div>
-        <div class="topbar-title">
-          <h1>Gateway Documentation</h1>
-          <p id="docs-meta" class="muted">Authenticated via 2FA TOTP (AAL2)</p>
-        </div>
+        <span class="brand-title">LLM Gateway</span>
+        <span id="docs-meta" class="brand-env">AAL2</span>
       </div>
-      <nav class="topbar-actions" aria-label="Primary">
-        <a href="/dashboard" class="nav-pill">Dashboard</a>
-        <a href="/snapshot" class="nav-pill">Snapshot</a>
-        <a href="/debug" class="nav-pill">Debug</a>
-        <a href="/docs" class="nav-pill active">Docs</a>
-        <button id="signout-btn" type="button" class="btn btn-secondary btn-sm">Sign Out</button>
-      </nav>
-    </header>
 
+      <nav class="header-nav" aria-label="Primary">
+        <a href="/dashboard" class="header-nav-link">Dashboard</a>
+        <a href="/snapshot" class="header-nav-link">Snapshot</a>
+        <a href="/debug" class="header-nav-link">Debug</a>
+        <a href="/docs" class="header-nav-link active">Docs</a>
+      </nav>
+
+      <div class="header-actions">
+        <button id="cmdk-open-btn" type="button" class="cmdk-trigger" aria-label="Open command palette">
+          <span>Quick jump</span>
+          <span class="kbd">⌘K</span>
+        </button>
+        <button id="signout-btn" type="button" class="btn btn-secondary btn-sm">Sign Out</button>
+      </div>
+    </div>
+  </header>
+
+  <div class="docs-shell">
     <div id="docs-alert" class="alert hidden" role="status"></div>
 
     <div class="docs-layout">
       <aside class="docs-sidebar" aria-label="Documentation navigation">
         <div class="docs-search-wrap">
-          <input id="docs-search-input" type="search" placeholder="Search" autocomplete="off" aria-label="Search documentation">
-          <span id="docs-search-kbd" class="docs-kbd">/</span>
+          <input id="docs-search-input" type="search" placeholder="Filter pages..." autocomplete="off" aria-label="Search documentation">
+          <span id="docs-search-kbd" class="kbd docs-kbd">/</span>
         </div>
         <div class="docs-search-meta">
           <span id="docs-search-count">0 pages</span>
@@ -53,6 +65,20 @@
         <div class="docs-toc-title">On this page</div>
         <div id="docs-toc-list" class="docs-toc-list"></div>
       </aside>
+    </div>
+  </div>
+
+  <div id="cmdk-backdrop" class="cmdk-backdrop hidden" role="dialog" aria-modal="true" aria-label="Search documentation">
+    <div class="cmdk-panel">
+      <div class="cmdk-input-wrap">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" class="muted" aria-hidden="true">
+          <circle cx="11" cy="11" r="8"/>
+          <path d="M21 21l-4.3-4.3"/>
+        </svg>
+        <input id="cmdk-input" type="search" placeholder="Jump to page, endpoint, parameter, or error code..." autocomplete="off">
+        <span class="kbd">Esc</span>
+      </div>
+      <div id="cmdk-results" class="cmdk-results"></div>
     </div>
   </div>
 
@@ -77,6 +103,11 @@
       const tocListEl = document.getElementById("docs-toc-list");
       const signoutBtn = document.getElementById("signout-btn");
 
+      const cmdkOpenBtn = document.getElementById("cmdk-open-btn");
+      const cmdkBackdrop = document.getElementById("cmdk-backdrop");
+      const cmdkInput = document.getElementById("cmdk-input");
+      const cmdkResults = document.getElementById("cmdk-results");
+
       const CODE_LABELS = {
         curl: "cURL",
         python_httpx: "Python (httpx)",
@@ -84,9 +115,20 @@
         javascript_fetch: "JavaScript (fetch)",
       };
 
+      const NAV_GROUPS = [
+        { label: "Foundations", ids: ["overview", "authentication", "api-keys"] },
+        { label: "Core API", ids: ["completions", "providers-routing"] },
+        { label: "Operations", ids: ["operations", "deployment"] },
+      ];
+
       let docsPayload = null;
       let activeSectionId = null;
       let filteredMatches = [];
+      let customBaseUrl = "";
+      let customApiKey = "";
+      let tocObserver = null;
+      let cmdkItems = [];
+      let cmdkIndex = 0;
 
       function fuzzyScore(query, candidate) {
         const q = String(query || "").trim().toLowerCase();
@@ -182,6 +224,27 @@
         return el;
       }
 
+      function slugify(text) {
+        return String(text || "")
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, "-")
+          .replace(/^-|-$/g, "");
+      }
+
+      function personalizeCode(code) {
+        let out = String(code || "");
+        const defaultBase = (docsPayload && docsPayload.base_url) || "";
+        const targetBase = customBaseUrl.trim();
+        if (defaultBase && targetBase && targetBase !== defaultBase) {
+          out = out.split(defaultBase).join(targetBase.replace(/\/+$/, ""));
+        }
+        const key = customApiKey.trim();
+        if (key) {
+          out = out.split("gw_your_personal_api_key").join(key);
+        }
+        return out;
+      }
+
       function buildTable(columns, rows) {
         const wrap = createEl("div", "table-wrap");
         const table = createEl("table");
@@ -212,6 +275,31 @@
         return wrap;
       }
 
+      function buildParamList(params) {
+        const list = createEl("div", "param-list");
+        params.forEach(function (p) {
+          const row = createEl("div", "param-row");
+          const meta = createEl("div", "param-meta");
+          meta.appendChild(createEl("span", "param-name", p.name));
+          const badges = createEl("div", "param-badges");
+          badges.appendChild(createEl("span", "", p.type));
+          const isReq =
+            p.required === true ||
+            String(p.required || "").toLowerCase() === "yes" ||
+            String(p.required || "").toLowerCase() === "true";
+          if (isReq) {
+            badges.appendChild(createEl("span", "param-req", "required"));
+          } else {
+            badges.appendChild(createEl("span", "", "optional"));
+          }
+          meta.appendChild(badges);
+          row.appendChild(meta);
+          row.appendChild(createEl("div", "param-desc", p.description));
+          list.appendChild(row);
+        });
+        return list;
+      }
+
       function buildCodeTabs(examples) {
         const keys = Object.keys(examples || {});
         if (!keys.length) {
@@ -226,10 +314,16 @@
         header.appendChild(copyBtn);
 
         const pre = createEl("pre", "code-pre");
+        pre.dataset.codeLang = keys[0];
         let activeKey = keys[0];
 
         function renderCode() {
-          pre.replaceChildren(window.GatewayUI.highlightCode(examples[activeKey] || "", activeKey));
+          pre.dataset.codeLang = activeKey;
+          const rendered = personalizeCode(examples[activeKey] || "");
+          pre.dataset.rawCode = rendered;
+          pre.replaceChildren(
+            window.GatewayUI.highlightCode(rendered, activeKey, { lineNumbers: true })
+          );
         }
 
         keys.forEach(function (key) {
@@ -247,7 +341,7 @@
         });
 
         copyBtn.addEventListener("click", function () {
-          const text = examples[activeKey] || "";
+          const text = personalizeCode(examples[activeKey] || "");
           if (navigator.clipboard && navigator.clipboard.writeText) {
             navigator.clipboard.writeText(text).then(function () {
               copyBtn.textContent = "Copied";
@@ -266,14 +360,7 @@
         return wrap;
       }
 
-      function slugify(text) {
-        return String(text || "")
-          .toLowerCase()
-          .replace(/[^a-z0-9]+/g, "-")
-          .replace(/^-|-$/g, "");
-      }
-
-      function selectSection(sectionId, updateHash) {
+      function selectSection(sectionId, anchorId, updateHash) {
         if (!docsPayload || !docsPayload.sections.length) {
           return;
         }
@@ -286,6 +373,13 @@
         }
         renderSidebar();
         renderActivePage();
+        if (anchorId) {
+          const target = document.getElementById(anchorId);
+          if (target) {
+            target.scrollIntoView({ behavior: "smooth", block: "start" });
+            return;
+          }
+        }
         window.scrollTo({ top: 0, behavior: "smooth" });
       }
 
@@ -297,7 +391,7 @@
           const left = createEl("span", "docs-provider-name");
           const dotClass = p.active_keys > 0 ? "status-dot" : (p.cooldown_keys > 0 ? "status-dot warn" : "status-dot off");
           left.appendChild(createEl("span", dotClass));
-          left.appendChild(document.createTextNode(p.label));
+          left.appendChild(document.createTextNode(p.name || p.label || p.id || "provider"));
           row.appendChild(left);
           row.appendChild(createEl("span", "", p.active_keys + " active / " + p.cooldown_keys + " cd"));
           providersStatusEl.appendChild(row);
@@ -325,8 +419,12 @@
           filteredMatches.length + (filteredMatches.length === 1 ? " page" : " pages");
 
         navListEl.replaceChildren();
+        const matchMap = {};
         filteredMatches.forEach(function (item) {
-          const s = item.section;
+          matchMap[item.section.id] = item.section;
+        });
+
+        function appendNavBtn(s) {
           const btn = createEl(
             "button",
             "docs-nav-link" + (s.id === activeSectionId ? " active" : "")
@@ -338,9 +436,54 @@
             btn.appendChild(createEl("span", "docs-nav-count", String(epCount)));
           }
           btn.addEventListener("click", function () {
-            selectSection(s.id, true);
+            selectSection(s.id, null, true);
           });
           navListEl.appendChild(btn);
+        }
+
+        if (query) {
+          filteredMatches.forEach(function (item) {
+            appendNavBtn(item.section);
+          });
+        } else {
+          NAV_GROUPS.forEach(function (group) {
+            const visible = group.ids.filter(function (id) { return Boolean(matchMap[id]); });
+            if (!visible.length) {
+              return;
+            }
+            navListEl.appendChild(createEl("div", "docs-nav-group-label", group.label));
+            visible.forEach(function (id) {
+              appendNavBtn(matchMap[id]);
+            });
+          });
+        }
+      }
+
+      function setupTocScrollSpy(tocLinks) {
+        if (tocObserver) {
+          tocObserver.disconnect();
+        }
+        if (!("IntersectionObserver" in window) || !tocLinks.length) {
+          return;
+        }
+        tocObserver = new IntersectionObserver(
+          function (entries) {
+            entries.forEach(function (entry) {
+              if (entry.isIntersecting) {
+                const targetId = entry.target.id;
+                tocLinks.forEach(function (item) {
+                  item.link.classList.toggle("active", item.id === targetId);
+                });
+              }
+            });
+          },
+          { rootMargin: "-90px 0px -65% 0px", threshold: 0.05 }
+        );
+        tocLinks.forEach(function (item) {
+          const el = document.getElementById(item.id);
+          if (el) {
+            tocObserver.observe(el);
+          }
         });
       }
 
@@ -376,7 +519,6 @@
           return;
         }
 
-        // Trigger clean entrance animation on section switch
         mainEl.style.animation = "none";
         void mainEl.offsetWidth;
         mainEl.style.animation = "";
@@ -393,6 +535,47 @@
         header.appendChild(createEl("h2", "", section.title));
         header.appendChild(createEl("p", "", section.summary));
         mainEl.appendChild(header);
+
+        // Live Snippet Personalizer Bar
+        const personalizer = createEl("div", "docs-personalizer");
+        const baseField = createEl("div", "docs-personalizer-field");
+        const baseLbl = createEl("label", "", "Base URL (live in snippets)");
+        baseLbl.htmlFor = "personalize-base-url";
+        const baseInput = createEl("input");
+        baseInput.id = "personalize-base-url";
+        baseInput.type = "text";
+        baseInput.placeholder = (docsPayload && docsPayload.base_url) || "https://infrence.pixelthreader.pro";
+        baseInput.value = customBaseUrl;
+        baseField.appendChild(baseLbl);
+        baseField.appendChild(baseInput);
+
+        const keyField = createEl("div", "docs-personalizer-field");
+        const keyLbl = createEl("label", "", "Temporary API key (in-memory only)");
+        keyLbl.htmlFor = "personalize-api-key";
+        const keyInput = createEl("input");
+        keyInput.id = "personalize-api-key";
+        keyInput.type = "text";
+        keyInput.placeholder = "gw_your_personal_api_key";
+        keyInput.value = customApiKey;
+        keyField.appendChild(keyLbl);
+        keyField.appendChild(keyInput);
+
+        personalizer.appendChild(baseField);
+        personalizer.appendChild(keyField);
+        mainEl.appendChild(personalizer);
+
+        function refreshSnippets() {
+          customBaseUrl = baseInput.value;
+          customApiKey = keyInput.value;
+          mainEl.querySelectorAll(".code-block-wrap").forEach(function (wrap) {
+            const activeTab = wrap.querySelector(".code-tab-btn.active");
+            if (activeTab) {
+              activeTab.click();
+            }
+          });
+        }
+        baseInput.addEventListener("input", refreshSnippets);
+        keyInput.addEventListener("input", refreshSnippets);
 
         (section.callouts || []).forEach(function (c) {
           const box = createEl("div", "callout " + (c.kind === "warn" ? "callout-warn" : "callout-info"));
@@ -422,12 +605,32 @@
           card.id = anchorId;
 
           const head = createEl("div", "docs-endpoint-head");
+          const titleGroup = createEl("div", "docs-endpoint-title");
           const methodLower = String(ep.method || "GET").toLowerCase();
-          head.appendChild(createEl("span", "method-badge method-" + methodLower, ep.method));
-          head.appendChild(createEl("span", "endpoint-path", ep.path));
+          titleGroup.appendChild(createEl("span", "method-badge method-" + methodLower, ep.method));
+          titleGroup.appendChild(createEl("span", "endpoint-path", ep.path));
           if (ep.auth) {
-            head.appendChild(createEl("span", "badge badge-info", ep.auth));
+            titleGroup.appendChild(createEl("span", "badge badge-info", ep.auth));
           }
+          head.appendChild(titleGroup);
+
+          const copyPathBtn = createEl("button", "copy-code-btn", "Copy URL");
+          copyPathBtn.type = "button";
+          copyPathBtn.addEventListener("click", function () {
+            const base = (customBaseUrl.trim() || (docsPayload && docsPayload.base_url) || "").replace(/\/+$/, "");
+            const fullUrl = base + ep.path;
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+              navigator.clipboard.writeText(fullUrl).then(function () {
+                copyPathBtn.textContent = "Copied";
+                copyPathBtn.classList.add("copied");
+                window.setTimeout(function () {
+                  copyPathBtn.textContent = "Copy URL";
+                  copyPathBtn.classList.remove("copied");
+                }, 1500);
+              }).catch(function () {});
+            }
+          });
+          head.appendChild(copyPathBtn);
           card.appendChild(head);
 
           const desc = createEl("p", "", ep.summary);
@@ -437,21 +640,14 @@
 
           if ((ep.parameters || []).length) {
             const pTitle = createEl("h3", "", "Parameters");
-            pTitle.style.marginBottom = "8px";
+            pTitle.style.marginBottom = "6px";
             card.appendChild(pTitle);
-            card.appendChild(
-              buildTable(
-                ["Field", "Type", "Required", "Description"],
-                ep.parameters.map(function (p) {
-                  return [p.name, p.type, p.required ? "yes" : "no", p.description];
-                })
-              )
-            );
+            card.appendChild(buildParamList(ep.parameters));
           }
 
           if ((ep.errors || []).length) {
             const eTitle = createEl("h3", "", "Error responses");
-            eTitle.style.margin = "16px 0 8px";
+            eTitle.style.margin = "18px 0 8px";
             card.appendChild(eTitle);
             card.appendChild(
               buildTable(
@@ -488,7 +684,7 @@
           }
         }
 
-        // Previous / Next page footer navigation
+        // Previous / Next page navigation
         const pager = createEl("div", "docs-pager");
         const prevSection = currentIndex > 0 ? sections[currentIndex - 1] : null;
         const nextSection = currentIndex < sections.length - 1 ? sections[currentIndex + 1] : null;
@@ -499,7 +695,7 @@
           prevBtn.appendChild(createEl("span", "docs-pager-label", "Previous"));
           prevBtn.appendChild(createEl("span", "docs-pager-title", prevSection.title));
           prevBtn.addEventListener("click", function () {
-            selectSection(prevSection.id, true);
+            selectSection(prevSection.id, null, true);
           });
           pager.appendChild(prevBtn);
         } else {
@@ -512,7 +708,7 @@
           nextBtn.appendChild(createEl("span", "docs-pager-label", "Next"));
           nextBtn.appendChild(createEl("span", "docs-pager-title", nextSection.title));
           nextBtn.addEventListener("click", function () {
-            selectSection(nextSection.id, true);
+            selectSection(nextSection.id, null, true);
           });
           pager.appendChild(nextBtn);
         } else {
@@ -520,7 +716,7 @@
         }
         mainEl.appendChild(pager);
 
-        // Right-hand "On this page" TOC
+        const tocPairs = [];
         tocItems.forEach(function (item, idx) {
           const link = createEl("a", "docs-toc-link" + (idx === 0 ? " active" : ""), item.label);
           link.href = "#" + item.id;
@@ -532,8 +728,114 @@
             }
           });
           tocListEl.appendChild(link);
+          tocPairs.push({ id: item.id, link: link });
+        });
+        setupTocScrollSpy(tocPairs);
+      }
+
+      // Command Palette (⌘K)
+      function openCmdk() {
+        if (!docsPayload) {
+          return;
+        }
+        cmdkBackdrop.classList.remove("hidden");
+        cmdkInput.value = "";
+        renderCmdk();
+        cmdkInput.focus();
+      }
+
+      function closeCmdk() {
+        cmdkBackdrop.classList.add("hidden");
+      }
+
+      function renderCmdk() {
+        const q = cmdkInput.value.trim();
+        const candidates = [];
+        (docsPayload.sections || []).forEach(function (s) {
+          const sScore = scoreSection(q, s);
+          if (sScore > 0) {
+            candidates.push({
+              title: s.title,
+              meta: "Page",
+              sectionId: s.id,
+              anchorId: null,
+              score: sScore + 40,
+            });
+          }
+          (s.endpoints || []).forEach(function (ep) {
+            const epScore = Math.max(
+              fuzzyScore(q, ep.method + " " + ep.path),
+              fuzzyScore(q, ep.summary)
+            );
+            if (epScore > 0) {
+              candidates.push({
+                title: ep.method + " " + ep.path,
+                meta: s.title,
+                sectionId: s.id,
+                anchorId: "ep-" + slugify(ep.method + "-" + ep.path),
+                score: epScore + 20,
+              });
+            }
+          });
+        });
+
+        candidates.sort(function (a, b) {
+          return b.score - a.score;
+        });
+        cmdkItems = candidates.slice(0, 12);
+        cmdkIndex = 0;
+
+        cmdkResults.replaceChildren();
+        if (!cmdkItems.length) {
+          const empty = createEl("div", "muted", "No matching pages or endpoints");
+          empty.style.padding = "16px";
+          empty.style.textAlign = "center";
+          cmdkResults.appendChild(empty);
+          return;
+        }
+
+        cmdkItems.forEach(function (item, idx) {
+          const btn = createEl("button", "cmdk-item" + (idx === 0 ? " active" : ""));
+          btn.type = "button";
+          btn.appendChild(createEl("span", "", item.title));
+          btn.appendChild(createEl("span", "cmdk-item-meta", item.meta));
+          btn.addEventListener("click", function () {
+            closeCmdk();
+            selectSection(item.sectionId, item.anchorId, true);
+          });
+          cmdkResults.appendChild(btn);
         });
       }
+
+      cmdkOpenBtn.addEventListener("click", openCmdk);
+      cmdkBackdrop.addEventListener("click", function (ev) {
+        if (ev.target === cmdkBackdrop) {
+          closeCmdk();
+        }
+      });
+      cmdkInput.addEventListener("input", renderCmdk);
+      cmdkInput.addEventListener("keydown", function (ev) {
+        if (ev.key === "Escape") {
+          closeCmdk();
+        } else if (ev.key === "ArrowDown" && cmdkItems.length) {
+          ev.preventDefault();
+          cmdkIndex = (cmdkIndex + 1) % cmdkItems.length;
+          Array.from(cmdkResults.children).forEach(function (el, idx) {
+            el.classList.toggle("active", idx === cmdkIndex);
+          });
+        } else if (ev.key === "ArrowUp" && cmdkItems.length) {
+          ev.preventDefault();
+          cmdkIndex = (cmdkIndex - 1 + cmdkItems.length) % cmdkItems.length;
+          Array.from(cmdkResults.children).forEach(function (el, idx) {
+            el.classList.toggle("active", idx === cmdkIndex);
+          });
+        } else if (ev.key === "Enter" && cmdkItems[cmdkIndex]) {
+          ev.preventDefault();
+          const chosen = cmdkItems[cmdkIndex];
+          closeCmdk();
+          selectSection(chosen.sectionId, chosen.anchorId, true);
+        }
+      });
 
       searchInput.addEventListener("input", function () {
         if (searchInput.value.trim()) {
@@ -557,14 +859,24 @@
           searchInput.blur();
         } else if (event.key === "Enter" && filteredMatches.length > 0) {
           event.preventDefault();
-          selectSection(filteredMatches[0].section.id, true);
+          selectSection(filteredMatches[0].section.id, null, true);
         }
       });
 
       document.addEventListener("keydown", function (event) {
+        if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+          event.preventDefault();
+          if (cmdkBackdrop.classList.contains("hidden")) {
+            openCmdk();
+          } else {
+            closeCmdk();
+          }
+          return;
+        }
         if (
           event.key === "/" &&
           document.activeElement !== searchInput &&
+          cmdkBackdrop.classList.contains("hidden") &&
           !/INPUT|TEXTAREA|SELECT/.test((document.activeElement && document.activeElement.tagName) || "")
         ) {
           event.preventDefault();
@@ -584,7 +896,7 @@
           });
           docsPayload = data;
           const userEmail = (data.user && data.user.email) || "authenticated";
-          metaEl.textContent = "AAL2 · " + userEmail + " · Base URL: " + data.base_url;
+          metaEl.textContent = "AAL2 · " + userEmail;
           const hashId = window.location.hash.replace(/^#/, "");
           const initial = (data.sections || []).some(function (s) { return s.id === hashId; })
             ? hashId

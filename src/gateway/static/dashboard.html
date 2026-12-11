@@ -4,32 +4,45 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Dashboard — LLM Inference Gateway</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%235e6ad2' stroke-width='2'%3E%3Cpath d='M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/static/styles.css">
 </head>
 <body>
-  <div class="container">
-    <header class="topbar">
-      <div class="topbar-left">
+  <header class="app-header">
+    <div class="app-header-inner">
+      <div class="header-brand">
         <div class="brand-mark" aria-hidden="true">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
             <path d="M12 2L2 7l10 5 10-5-10-5z"/>
             <path d="M2 17l10 5 10-5"/>
             <path d="M2 12l10 5 10-5"/>
           </svg>
         </div>
-        <div class="topbar-title">
-          <h1>LLM Inference Gateway</h1>
-          <p>Provider key pool health, 2FA security, and personal API keys</p>
-        </div>
+        <span class="brand-title">LLM Gateway</span>
+        <span class="brand-env">AAL2</span>
       </div>
-      <nav class="topbar-actions" aria-label="Primary">
-        <a href="/dashboard" class="nav-pill active">Dashboard</a>
-        <a href="/snapshot" class="nav-pill">Snapshot</a>
-        <a href="/debug" class="nav-pill">Debug</a>
-        <a href="/docs" class="nav-pill">Docs</a>
-        <button id="signout-btn" type="button" class="btn btn-secondary btn-sm">Sign Out</button>
+      <nav class="header-nav" aria-label="Primary">
+        <a href="/dashboard" class="header-nav-link active">Dashboard</a>
+        <a href="/snapshot" class="header-nav-link">Snapshot</a>
+        <a href="/debug" class="header-nav-link">Debug</a>
+        <a href="/docs" class="header-nav-link">Docs</a>
       </nav>
-    </header>
+      <div class="header-actions">
+        <button id="signout-btn" type="button" class="btn btn-secondary btn-sm">Sign Out</button>
+      </div>
+    </div>
+  </header>
+
+  <div class="container">
+    <div class="page-intro">
+      <div>
+        <h1>LLM Inference Gateway</h1>
+        <p>Provider key pool health, 2FA security, and personal API keys</p>
+      </div>
+    </div>
 
     <section class="card">
       <div class="section-header">
@@ -117,9 +130,16 @@
     <section class="card">
       <div class="section-header">
         <h2>Quick Usage (curl)</h2>
-        <button id="copy-curl-btn" type="button" class="btn btn-secondary btn-sm">Copy Snippet</button>
       </div>
-      <pre id="curl-snippet"></pre>
+      <div class="code-block-wrap">
+        <div class="code-header">
+          <div class="code-tabs">
+            <span class="code-tab-btn active">cURL</span>
+          </div>
+          <button id="copy-curl-btn" type="button" class="copy-code-btn">Copy</button>
+        </div>
+        <pre id="curl-snippet" class="code-pre"></pre>
+      </div>
       <div id="curl-status" class="alert hidden" role="status"></div>
     </section>
   </div>
@@ -176,7 +196,9 @@
         "    \"temperature\": 0.7",
         "  }'",
       ].join("\n");
-      curlSnippet.textContent = snippetText;
+      curlSnippet.replaceChildren(
+        window.GatewayUI.highlightCode(snippetText, "curl", { lineNumbers: true })
+      );
 
       signoutBtn.addEventListener("click", function () {
         window.GatewayUI.clearSession();

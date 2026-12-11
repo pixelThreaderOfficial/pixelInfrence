@@ -4,37 +4,52 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Snapshot Console — LLM Inference Gateway</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%235e6ad2' stroke-width='2'%3E%3Cpath d='M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/static/styles.css">
 </head>
 <body>
-  <div class="container">
-    <header class="topbar">
-      <div class="topbar-left">
+  <header class="app-header">
+    <div class="app-header-inner">
+      <div class="header-brand">
         <div class="brand-mark" aria-hidden="true">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
             <path d="M12 2L2 7l10 5 10-5-10-5z"/>
             <path d="M2 17l10 5 10-5"/>
             <path d="M2 12l10 5 10-5"/>
           </svg>
         </div>
-        <div class="topbar-title">
-          <h1>Usage &amp; System Snapshot</h1>
-          <p id="snapshot-meta" class="muted">Authenticated via 2FA TOTP (AAL2) · Token usage, cache &amp; connections</p>
-        </div>
+        <span class="brand-title">LLM Gateway</span>
+        <span class="brand-env">AAL2</span>
       </div>
-      <nav class="topbar-actions" aria-label="Primary">
-        <label class="muted" style="display:flex;align-items:center;gap:6px;font-size:0.8rem;margin-right:4px;">
-          <input id="auto-refresh-toggle" type="checkbox" checked style="width:auto;">
+      <nav class="header-nav" aria-label="Primary">
+        <a href="/dashboard" class="header-nav-link">Dashboard</a>
+        <a href="/snapshot" class="header-nav-link active">Snapshot</a>
+        <a href="/debug" class="header-nav-link">Debug</a>
+        <a href="/docs" class="header-nav-link">Docs</a>
+      </nav>
+      <div class="header-actions">
+        <button id="signout-btn" type="button" class="btn btn-secondary btn-sm">Sign Out</button>
+      </div>
+    </div>
+  </header>
+
+  <div class="container">
+    <div class="page-intro">
+      <div>
+        <h1>Usage &amp; System Snapshot</h1>
+        <p id="snapshot-meta">Authenticated via 2FA TOTP (AAL2) · Token usage, cache &amp; connections</p>
+      </div>
+      <div class="page-intro-controls">
+        <label class="muted" style="display:flex;align-items:center;gap:6px;font-size:0.8rem;margin:0;">
+          <input id="auto-refresh-toggle" type="checkbox" checked style="width:auto;height:auto;">
           Auto-refresh (5s)
         </label>
         <button id="refresh-snapshot-btn" type="button" class="btn btn-secondary btn-sm">Refresh</button>
-        <a href="/dashboard" class="nav-pill">Dashboard</a>
-        <a href="/snapshot" class="nav-pill active">Snapshot</a>
-        <a href="/debug" class="nav-pill">Debug</a>
-        <a href="/docs" class="nav-pill">Docs</a>
-        <button id="signout-btn" type="button" class="btn btn-secondary btn-sm">Sign Out</button>
-      </nav>
-    </header>
+      </div>
+    </div>
 
     <div id="snapshot-alert" class="alert hidden" role="status"></div>
 
@@ -239,11 +254,14 @@
           const header = document.createElement("div");
           header.style.display = "flex";
           header.style.justifyContent = "space-between";
-          header.style.alignItems = "center";
+          header.style.alignItems = "flex-start";
+          header.style.flexWrap = "wrap";
           header.style.gap = "8px";
           header.style.marginBottom = "6px";
 
           const title = document.createElement("h3");
+          title.style.minWidth = "0";
+          title.style.overflowWrap = "anywhere";
           title.style.margin = "0";
           title.textContent = item.name || "Unknown";
 
@@ -316,7 +334,8 @@
               row.className = "health-stat";
 
               const label = document.createElement("span");
-              label.textContent = "Key #" + slot.slot;
+              const idx = slot.index !== undefined ? slot.index : (slot.slot !== undefined ? slot.slot : 0);
+              label.textContent = "Key #" + idx;
 
               const badge = document.createElement("span");
               badge.className =
