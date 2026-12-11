@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Cascadia+Code:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/styles.css?v=15">
+  <link rel="stylesheet" href="/static/styles.css?v=16">
 </head>
 <body>
   <header class="app-header">
@@ -157,7 +157,7 @@
     </section>
   </div>
 
-  <script src="/static/app.js?v=8"></script>
+  <script src="/static/app.js?v=9"></script>
   <script>
     (function () {
       GatewayUI.initTheme(document.getElementById("theme-toggle-btn"));
@@ -516,9 +516,6 @@
       async function loadSnapshot() {
         try {
           const data = await GatewayUI.apiFetch("/snapshot/data");
-          if (alertEl.classList.contains("alert-error")) {
-            GatewayUI.hideAlert(alertEl);
-          }
           if (data.user && data.user.email) {
             metaEl.textContent = data.user.email + " · Token usage, key-pool cache, and connected integrations";
             emailSnapshotBtn.setAttribute(
@@ -550,7 +547,7 @@
             window.location.href = "/login";
             return;
           }
-          GatewayUI.showAlert(alertEl, err.message, "error");
+          GatewayUI.toast(err.message || "Failed to load snapshot.", "error");
         }
       }
 
@@ -561,8 +558,7 @@
         try {
           const res = await GatewayUI.apiFetch("/snapshot/email", { method: "POST" });
           const count = Array.isArray(res.attachments) ? res.attachments.length : 4;
-          GatewayUI.showAlert(
-            alertEl,
+          GatewayUI.toast(
             "Snapshot emailed to " + res.to + " with " + count + " CSV attachments.",
             "success"
           );
@@ -572,7 +568,7 @@
             window.location.href = "/login";
             return;
           }
-          GatewayUI.showAlert(alertEl, err.message || "Failed to email snapshot.", "error");
+          GatewayUI.toast(err.message || "Failed to email snapshot.", "error");
         } finally {
           emailSnapshotBtn.disabled = false;
           emailSnapshotBtn.textContent = originalLabel;

@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Cascadia+Code:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/styles.css?v=15">
+  <link rel="stylesheet" href="/static/styles.css?v=16">
 </head>
 <body>
   <header class="app-header">
@@ -158,7 +158,7 @@
     </section>
   </div>
 
-  <script src="/static/app.js?v=8"></script>
+  <script src="/static/app.js?v=9"></script>
   <script>
     (function () {
       "use strict";
@@ -270,7 +270,7 @@
             healthGrid.appendChild(card);
           });
         } catch (err) {
-          window.GatewayUI.setStatus(healthStatus, err.message || "Failed to load health", "error");
+          window.GatewayUI.toast(err.message || "Failed to load health", "error");
         }
       }
 
@@ -332,8 +332,9 @@
                     method: "DELETE",
                   });
                   await loadKeys();
+                  window.GatewayUI.toast("API key revoked.", "success");
                 } catch (err) {
-                  window.GatewayUI.setStatus(keysStatus, err.message || "Failed to revoke key", "error");
+                  window.GatewayUI.toast(err.message || "Failed to revoke key", "error");
                   revokeBtn.disabled = false;
                 }
               });
@@ -354,7 +355,7 @@
             keysTbody.appendChild(row);
           });
         } catch (err) {
-          window.GatewayUI.setStatus(keysStatus, err.message || "Failed to load keys", "error");
+          window.GatewayUI.toast(err.message || "Failed to load keys", "error");
         }
       }
 
@@ -403,7 +404,7 @@
           });
           mfaForm.reset();
           mfaBox.classList.add("hidden");
-          window.GatewayUI.setStatus(mfaStatus, "2FA authenticator verified and active.", "success");
+          window.GatewayUI.toast("2FA authenticator verified and active.", "success");
         } catch (err) {
           window.GatewayUI.setStatus(mfaStatus, err.message || "2FA verification failed", "error");
         } finally {
@@ -426,8 +427,9 @@
           newKeyBanner.classList.remove("hidden");
           createKeyForm.reset();
           await loadKeys();
+          window.GatewayUI.toast("API key created. Copy it from the banner below.", "success");
         } catch (err) {
-          window.GatewayUI.setStatus(createKeyStatus, err.message || "Failed to create API key", "error");
+          window.GatewayUI.toast(err.message || "Failed to create API key", "error");
         } finally {
           createKeyBtn.disabled = false;
         }
@@ -444,17 +446,16 @@
             copyNewKeyBtn.textContent = "Copy Key";
           }, 1500);
         } catch (_err) {
-          window.GatewayUI.setStatus(createKeyStatus, "Clipboard copy failed; copy the key manually.", "error");
+          window.GatewayUI.toast("Clipboard copy failed; copy the key manually.", "warning");
         }
       });
 
       copyCurlBtn.addEventListener("click", async function () {
-        window.GatewayUI.setStatus(curlStatus, "", "info");
         try {
           await navigator.clipboard.writeText(snippetText);
-          window.GatewayUI.setStatus(curlStatus, "Copied curl snippet to clipboard.", "success");
+          window.GatewayUI.toast("Copied curl snippet to clipboard.", "success");
         } catch (_err) {
-          window.GatewayUI.setStatus(curlStatus, "Clipboard copy failed; copy the snippet manually.", "error");
+          window.GatewayUI.toast("Clipboard copy failed; copy the snippet manually.", "warning");
         }
       });
 

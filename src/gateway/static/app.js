@@ -274,6 +274,156 @@
     setStatus(element, "", "info");
   }
 
+  let _toasterEl = null;
+
+  function ensureToaster() {
+    if (_toasterEl && document.body.contains(_toasterEl)) {
+      return _toasterEl;
+    }
+    const ol = document.createElement("ol");
+    ol.className = "sonner-toaster";
+    ol.setAttribute("aria-live", "polite");
+    ol.setAttribute("aria-label", "Notifications");
+    document.body.appendChild(ol);
+    _toasterEl = ol;
+    return ol;
+  }
+
+  function createToastIcon(kind) {
+    const ns = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(ns, "svg");
+    svg.setAttribute("width", "16");
+    svg.setAttribute("height", "16");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("fill", "none");
+    svg.setAttribute("stroke", "currentColor");
+    svg.setAttribute("stroke-width", "2");
+    svg.setAttribute("stroke-linecap", "round");
+    svg.setAttribute("stroke-linejoin", "round");
+    svg.setAttribute("aria-hidden", "true");
+
+    const addPath = (d) => {
+      const p = document.createElementNS(ns, "path");
+      p.setAttribute("d", d);
+      svg.appendChild(p);
+    };
+    const addCircle = () => {
+      const c = document.createElementNS(ns, "circle");
+      c.setAttribute("cx", "12");
+      c.setAttribute("cy", "12");
+      c.setAttribute("r", "10");
+      svg.appendChild(c);
+    };
+
+    if (kind === "success") {
+      addCircle();
+      addPath("m9 12 2 2 4-4");
+    } else if (kind === "error") {
+      addCircle();
+      addPath("m15 9-6 6");
+      addPath("m9 9 6 6");
+    } else if (kind === "warning") {
+      addPath("m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z");
+      addPath("M12 9v4");
+      addPath("M12 17h.01");
+    } else {
+      addCircle();
+      addPath("M12 16v-4");
+      addPath("M12 8h.01");
+    }
+    return svg;
+  }
+
+  function toast(messageOrOpts, kindArg) {
+    const opts =
+      typeof messageOrOpts === "string"
+        ? { title: messageOrOpts, kind: kindArg || "info", duration: 8000 }
+        : Object.assign({ kind: kindArg || "info", duration: 8000 }, messageOrOpts || {});
+    const titleText = String(opts.title || opts.message || "").trim();
+    if (!titleText) {
+      return;
+    }
+    const kind = ["success", "error", "warning", "info"].includes(opts.kind) ? opts.kind : "info";
+    const duration = typeof opts.duration === "number" && opts.duration > 0 ? opts.duration : 8000;
+
+    const toaster = ensureToaster();
+    while (toaster.children.length >= 5) {
+      toaster.removeChild(toaster.firstElementChild);
+    }
+
+    const li = document.createElement("li");
+    li.className = "sonner-toast sonner-toast-" + kind;
+    li.setAttribute("role", kind === "error" ? "alert" : "status");
+
+    const iconWrap = document.createElement("span");
+    iconWrap.className = "sonner-icon";
+    iconWrap.appendChild(createToastIcon(kind));
+
+    const content = document.createElement("div");
+    content.className = "sonner-content";
+    const titleEl = document.createElement("div");
+    titleEl.className = "sonner-title";
+    titleEl.textContent = titleText;
+    content.appendChild(titleEl);
+
+    if (opts.description) {
+      const descEl = document.createElement("div");
+      descEl.className = "sonner-desc";
+      descEl.textContent = String(opts.description);
+      content.appendChild(descEl);
+    }
+
+    const closeBtn = document.createElement("button");
+    closeBtn.type = "button";
+    closeBtn.className = "sonner-close";
+    closeBtn.setAttribute("aria-label", "Dismiss notification");
+    closeBtn.textContent = "×";
+
+    const progress = document.createElement("div");
+    progress.className = "sonner-progress";
+    progress.style.animationDuration = duration + "ms";
+
+    li.append(iconWrap, content, closeBtn, progress);
+    toaster.appendChild(li);
+
+    let remaining = duration;
+    let startedAt = Date.now();
+    let timerId = null;
+    let dismissed = false;
+
+    const dismiss = () => {
+      if (dismissed) return;
+      dismissed = true;
+      if (timerId) clearTimeout(timerId);
+      li.classList.add("sonner-toast-leaving");
+      setTimeout(() => {
+        if (li.parentNode) li.parentNode.removeChild(li);
+      }, 190);
+    };
+
+    const scheduleDismiss = () => {
+      startedAt = Date.now();
+      timerId = setTimeout(dismiss, remaining);
+    };
+
+    li.addEventListener("mouseenter", () => {
+      if (timerId) {
+        clearTimeout(timerId);
+        timerId = null;
+      }
+      remaining = Math.max(0, remaining - (Date.now() - startedAt));
+    });
+
+    li.addEventListener("mouseleave", () => {
+      if (!dismissed && remaining > 0) {
+        scheduleDismiss();
+      }
+    });
+
+    closeBtn.addEventListener("click", dismiss);
+    scheduleDismiss();
+  }
+
   const THEME_KEY = "gw_theme";
 
   function getTheme() {
@@ -562,6 +712,7 @@
     showAlert: setStatus,
     hideAlert: clearAlert,
     clearAlert: clearAlert,
+    toast: toast,
     renderQrCode: renderQrCode,
     apiFetch: apiFetch,
     highlightCode: highlightCode,

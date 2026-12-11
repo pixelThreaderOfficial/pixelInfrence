@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Cascadia+Code:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/styles.css?v=15">
+  <link rel="stylesheet" href="/static/styles.css?v=16">
 </head>
 <body>
   <header class="app-header">
@@ -106,7 +106,7 @@
     </section>
   </div>
 
-  <script src="/static/app.js?v=8"></script>
+  <script src="/static/app.js?v=9"></script>
   <script>
     (function () {
       GatewayUI.initTheme(document.getElementById("theme-toggle-btn"));
@@ -321,9 +321,8 @@
           renderSlots(overview.providers);
           renderErrors(errorsData.errors || []);
           renderLogs(logsData.logs || []);
-          GatewayUI.clearAlert(alertEl);
         } catch (err) {
-          GatewayUI.showAlert(alertEl, err.message || "Failed to load debug data", "error");
+          GatewayUI.toast(err.message || "Failed to load debug data", "error");
         }
       }
 
@@ -332,8 +331,9 @@
         try {
           await GatewayUI.apiFetch("/debug/clear", { method: "POST", auth: true });
           await refreshAll();
+          GatewayUI.toast("Debug logs & error cache cleared.", "success");
         } catch (err) {
-          GatewayUI.showAlert(alertEl, err.message || "Failed to clear buffers", "error");
+          GatewayUI.toast(err.message || "Failed to clear buffers", "error");
         }
       });
       document.getElementById("signout-btn").addEventListener("click", () => {
