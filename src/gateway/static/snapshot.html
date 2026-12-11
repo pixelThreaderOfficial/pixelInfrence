@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Cascadia+Code:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/styles.css?v=14">
+  <link rel="stylesheet" href="/static/styles.css?v=15">
 </head>
 <body>
   <header class="app-header">
@@ -146,7 +146,7 @@
     </section>
   </div>
 
-  <script src="/static/app.js?v=7"></script>
+  <script src="/static/app.js?v=8"></script>
   <script>
     (function () {
       GatewayUI.initTheme(document.getElementById("theme-toggle-btn"));
@@ -235,25 +235,25 @@
           const tdReq = document.createElement("td");
           tdReq.className = "cell-inspect";
           tdReq.textContent = reqN;
-          tdReq.setAttribute("data-tooltip", `${provName} · ${modelName} served ${reqN} ${reqWord}`);
+          tdReq.setAttribute("data-tooltip", `{{p:${provName}}} · {{m:${modelName}}} served {{n:${reqN}}} ${reqWord}`);
           tr.appendChild(tdReq);
 
           const tdPrompt = document.createElement("td");
           tdPrompt.className = "cell-inspect";
           tdPrompt.textContent = promptN;
-          tdPrompt.setAttribute("data-tooltip", `${provName} · ${modelName} consumed ${promptN} input (prompt) tokens across ${reqN} ${reqWord}`);
+          tdPrompt.setAttribute("data-tooltip", `{{p:${provName}}} · {{m:${modelName}}} consumed {{n:${promptN}}} input (prompt) tokens across {{n:${reqN}}} ${reqWord}`);
           tr.appendChild(tdPrompt);
 
           const tdComp = document.createElement("td");
           tdComp.className = "cell-inspect";
           tdComp.textContent = compN;
-          tdComp.setAttribute("data-tooltip", `${provName} · ${modelName} generated ${compN} output (completion) tokens across ${reqN} ${reqWord}`);
+          tdComp.setAttribute("data-tooltip", `{{p:${provName}}} · {{m:${modelName}}} generated {{n:${compN}}} output (completion) tokens across {{n:${reqN}}} ${reqWord}`);
           tr.appendChild(tdComp);
 
           const tdTotal = document.createElement("td");
           tdTotal.className = "cell-inspect cell-total";
           tdTotal.textContent = totalN;
-          tdTotal.setAttribute("data-tooltip", `${provName} · ${modelName} used ${totalN} total tokens (${promptN} in + ${compN} out)`);
+          tdTotal.setAttribute("data-tooltip", `{{p:${provName}}} · {{m:${modelName}}} used {{g:${totalN}}} total tokens ({{n:${promptN}}} in + {{n:${compN}}} out)`);
           tr.appendChild(tdTotal);
 
           const tdErr = document.createElement("td");
@@ -266,7 +266,8 @@
           } else {
             tdErr.textContent = "0";
           }
-          tdErr.setAttribute("data-tooltip", `${errN} failed ${errCount === 1 ? "request" : "requests"} on ${provName} · ${modelName}`);
+          const errTag = errCount > 0 ? `{{e:${errN}}}` : `{{g:0}}`;
+          tdErr.setAttribute("data-tooltip", `${errTag} failed ${errCount === 1 ? "request" : "requests"} on {{p:${provName}}} · {{m:${modelName}}}`);
           tr.appendChild(tdErr);
 
           return tr;
@@ -471,19 +472,19 @@
           const tdPrompt = document.createElement("td");
           tdPrompt.className = "cell-inspect";
           tdPrompt.textContent = promptN;
-          tdPrompt.setAttribute("data-tooltip", `This ${provName} (${modelName}) request sent ${promptN} prompt tokens`);
+          tdPrompt.setAttribute("data-tooltip", `{{p:${provName}}} {{m:${modelName}}} sent {{n:${promptN}}} prompt tokens`);
           tr.appendChild(tdPrompt);
 
           const tdComp = document.createElement("td");
           tdComp.className = "cell-inspect";
           tdComp.textContent = compN;
-          tdComp.setAttribute("data-tooltip", `This ${provName} (${modelName}) request generated ${compN} completion tokens`);
+          tdComp.setAttribute("data-tooltip", `{{p:${provName}}} {{m:${modelName}}} generated {{n:${compN}}} completion tokens`);
           tr.appendChild(tdComp);
 
           const tdTotal = document.createElement("td");
           tdTotal.className = "cell-inspect cell-total";
           tdTotal.textContent = totalN;
-          tdTotal.setAttribute("data-tooltip", `Total ${totalN} tokens (${promptN} in + ${compN} out)`);
+          tdTotal.setAttribute("data-tooltip", `Total {{g:${totalN}}} tokens ({{n:${promptN}}} in + {{n:${compN}}} out)`);
           tr.appendChild(tdTotal);
 
           const tdStatus = document.createElement("td");

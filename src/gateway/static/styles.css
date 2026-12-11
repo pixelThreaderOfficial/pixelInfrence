@@ -473,14 +473,6 @@ kbd,
   border-radius: var(--radius-md);
   padding: 16px;
   box-shadow: var(--card-shadow);
-  transition: border-color 140ms var(--ease-out), background-color 140ms var(--ease-out);
-}
-
-.stat-card:hover,
-.health-card:hover,
-.health-item:hover {
-  background: var(--bg-elevated);
-  border-color: var(--border-strong);
 }
 
 .stat-label {
@@ -1114,17 +1106,17 @@ input::placeholder { color: var(--text-muted); }
   position: fixed;
   z-index: 90;
   pointer-events: none;
-  max-width: 280px;
-  padding: 6px 10px;
-  border-radius: var(--radius-sm);
+  max-width: 360px;
+  padding: 8px 12px;
+  border-radius: var(--radius-md);
   background: #111322;
-  color: #f3f4f6;
+  color: #cbd5e1;
   border: 1px solid rgba(255, 255, 255, 0.14);
   font-family: var(--font-sans);
-  font-size: 0.76rem;
-  font-weight: 500;
-  line-height: 1.35;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.24);
+  font-size: 0.77rem;
+  font-weight: 400;
+  line-height: 1.55;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.28);
   opacity: 0;
   transform: translateY(2px);
   transition: opacity 120ms var(--ease-out), transform 120ms var(--ease-out);
@@ -1134,6 +1126,23 @@ input::placeholder { color: var(--text-muted); }
   opacity: 1;
   transform: translateY(0);
 }
+
+.tip-tok {
+  display: inline-block;
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  font-weight: 500;
+  padding: 0 5px;
+  margin: 0 1px;
+  border-radius: 4px;
+  line-height: 1.45;
+}
+
+.tip-p { color: #7dd3fc; background: rgba(125, 211, 252, 0.14); }
+.tip-m { color: #c4b5fd; background: rgba(196, 181, 253, 0.14); }
+.tip-n { color: #fdba74; background: rgba(253, 186, 116, 0.14); }
+.tip-g { color: #6ee7b7; background: rgba(52, 211, 153, 0.14); }
+.tip-e { color: #fca5a5; background: rgba(248, 113, 113, 0.16); }
 
 /* Inline Loading Skeletons (Text & Table Cells Only — Never Full Cards) */
 @keyframes gw-shimmer {

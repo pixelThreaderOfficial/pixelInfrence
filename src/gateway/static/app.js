@@ -423,6 +423,27 @@
       }
     }
 
+    function renderTipContent(tip, rawText) {
+      const frag = document.createDocumentFragment();
+      const pattern = /\{\{([pmnge]):([^}]+)\}\}/g;
+      let lastIdx = 0;
+      let match;
+      while ((match = pattern.exec(rawText)) !== null) {
+        if (match.index > lastIdx) {
+          frag.appendChild(document.createTextNode(rawText.slice(lastIdx, match.index)));
+        }
+        const span = document.createElement("span");
+        span.className = "tip-tok tip-" + match[1];
+        span.textContent = match[2];
+        frag.appendChild(span);
+        lastIdx = pattern.lastIndex;
+      }
+      if (lastIdx < rawText.length) {
+        frag.appendChild(document.createTextNode(rawText.slice(lastIdx)));
+      }
+      tip.replaceChildren(frag);
+    }
+
     function showTip(target) {
       const text = target.getAttribute("data-tooltip");
       if (!text) {
@@ -436,7 +457,7 @@
       }
       activeTarget = target;
       const tip = ensureTip();
-      tip.textContent = text;
+      renderTipContent(tip, text);
       tip.classList.remove("visible");
 
       const rect = target.getBoundingClientRect();
