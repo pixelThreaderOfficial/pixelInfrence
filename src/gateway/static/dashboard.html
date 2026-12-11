@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Cascadia+Code:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/styles.css?v=16">
+  <link rel="stylesheet" href="/static/styles.css?v=17">
 </head>
 <body>
   <header class="app-header">
@@ -50,6 +50,20 @@
       <div class="hero-actions">
         <a href="/docs" class="btn btn-primary">Read API Docs</a>
         <a href="/snapshot" class="btn btn-secondary">View Snapshot</a>
+        <button id="open-config-sheet-btn" type="button" class="btn btn-secondary">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="4" y1="21" x2="4" y2="14"/>
+            <line x1="4" y1="10" x2="4" y2="3"/>
+            <line x1="12" y1="21" x2="12" y2="12"/>
+            <line x1="12" y1="8" x2="12" y2="3"/>
+            <line x1="20" y1="21" x2="20" y2="16"/>
+            <line x1="20" y1="12" x2="20" y2="3"/>
+            <line x1="1" y1="14" x2="7" y2="14"/>
+            <line x1="9" y1="8" x2="15" y2="8"/>
+            <line x1="17" y1="16" x2="23" y2="16"/>
+          </svg>
+          Config
+        </button>
       </div>
     </section>
 
@@ -157,6 +171,64 @@
       <div id="curl-status" class="alert hidden" role="status"></div>
     </section>
   </div>
+
+  <div id="rate-limit-sheet-backdrop" class="gw-sheet-backdrop" aria-hidden="true"></div>
+  <aside
+    id="rate-limit-sheet"
+    class="gw-sheet"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="rl-sheet-title"
+    aria-hidden="true"
+  >
+    <div class="gw-sheet-header">
+      <div>
+        <h2 id="rl-sheet-title">Rate Limits &amp; Concurrency</h2>
+        <p class="muted">Single-container RPM caps and in-flight request limit</p>
+      </div>
+      <button id="rl-sheet-close-btn" type="button" class="gw-sheet-close" aria-label="Close configuration sheet">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <line x1="18" y1="6" x2="6" y2="18"/>
+          <line x1="6" y1="6" x2="18" y2="18"/>
+        </svg>
+      </button>
+    </div>
+    <form id="rate-limit-form" class="gw-sheet-form">
+      <div class="gw-sheet-body">
+        <label class="gw-switch" for="rl-enabled">
+          <span class="gw-switch-label">
+            <span class="gw-switch-title">Enable Rate Limiting</span>
+            <span class="gw-switch-desc">Enforce per-user and global RPM caps on /v1/chat/completions</span>
+          </span>
+          <input id="rl-enabled" type="checkbox" class="gw-switch-input">
+        </label>
+
+        <div class="form-group">
+          <label for="rl-global-rpm">Global RPM Limit</label>
+          <input id="rl-global-rpm" type="number" min="1" max="100000" step="1" required>
+          <div class="gw-sheet-field-hint">Maximum requests per minute across all gateway users.</div>
+        </div>
+
+        <div class="form-group">
+          <label for="rl-per-user-rpm">Per-User RPM Limit</label>
+          <input id="rl-per-user-rpm" type="number" min="1" max="100000" step="1" required>
+          <div class="gw-sheet-field-hint">Maximum requests per minute per authenticated user (aggregated across API keys).</div>
+        </div>
+
+        <div class="form-group">
+          <label for="rl-max-concurrent">Max Concurrent Requests</label>
+          <input id="rl-max-concurrent" type="number" min="1" max="1000" step="1" required>
+          <div class="gw-sheet-field-hint">Maximum simultaneous in-flight completions before returning HTTP 503.</div>
+        </div>
+
+        <div id="rl-sheet-meta" class="gw-sheet-field-hint"></div>
+      </div>
+      <div class="gw-sheet-footer">
+        <button id="rl-cancel-btn" type="button" class="btn btn-secondary">Cancel</button>
+        <button id="rl-save-btn" type="submit" class="btn btn-primary">Save Changes</button>
+      </div>
+    </form>
+  </aside>
 
   <script src="/static/app.js?v=9"></script>
   <script>
@@ -461,6 +533,90 @@
 
       refreshHealthBtn.addEventListener("click", loadHealth);
       refreshKeysBtn.addEventListener("click", loadKeys);
+
+      // Rate-limit Config slide-over Sheet
+      const openConfigSheetBtn = document.getElementById("open-config-sheet-btn");
+      const rlSheetBackdrop = document.getElementById("rate-limit-sheet-backdrop");
+      const rlSheet = document.getElementById("rate-limit-sheet");
+      const rlSheetCloseBtn = document.getElementById("rl-sheet-close-btn");
+      const rlCancelBtn = document.getElementById("rl-cancel-btn");
+      const rlSaveBtn = document.getElementById("rl-save-btn");
+      const rlForm = document.getElementById("rate-limit-form");
+      const rlEnabledInput = document.getElementById("rl-enabled");
+      const rlGlobalRpmInput = document.getElementById("rl-global-rpm");
+      const rlPerUserRpmInput = document.getElementById("rl-per-user-rpm");
+      const rlMaxConcurrentInput = document.getElementById("rl-max-concurrent");
+      const rlSheetMeta = document.getElementById("rl-sheet-meta");
+
+      function closeConfigSheet() {
+        rlSheet.classList.remove("open");
+        rlSheetBackdrop.classList.remove("open");
+        rlSheet.setAttribute("aria-hidden", "true");
+        rlSheetBackdrop.setAttribute("aria-hidden", "true");
+      }
+
+      async function openConfigSheet() {
+        rlSheetBackdrop.classList.add("open");
+        rlSheet.classList.add("open");
+        rlSheet.setAttribute("aria-hidden", "false");
+        rlSheetBackdrop.setAttribute("aria-hidden", "false");
+        rlSheetMeta.textContent = "Loading current configuration…";
+        rlSaveBtn.disabled = true;
+
+        try {
+          const cfg = await window.GatewayUI.apiFetch("/config/rate-limits");
+          rlEnabledInput.checked = Boolean(cfg.enabled);
+          rlGlobalRpmInput.value = String(cfg.global_rpm != null ? cfg.global_rpm : 120);
+          rlPerUserRpmInput.value = String(cfg.per_user_rpm != null ? cfg.per_user_rpm : 30);
+          rlMaxConcurrentInput.value = String(cfg.max_concurrent != null ? cfg.max_concurrent : 20);
+          rlSheetMeta.textContent = cfg.updated_at
+            ? "Last updated " + window.GatewayUI.formatTime(cfg.updated_at)
+            : "Using default gateway settings";
+        } catch (err) {
+          rlSheetMeta.textContent = "";
+          window.GatewayUI.toast(err.message || "Failed to load rate-limit configuration.", "error");
+        } finally {
+          rlSaveBtn.disabled = false;
+        }
+      }
+
+      openConfigSheetBtn.addEventListener("click", openConfigSheet);
+      rlSheetCloseBtn.addEventListener("click", closeConfigSheet);
+      rlCancelBtn.addEventListener("click", closeConfigSheet);
+      rlSheetBackdrop.addEventListener("click", closeConfigSheet);
+
+      document.addEventListener("keydown", function (ev) {
+        if (ev.key === "Escape" && rlSheet.classList.contains("open")) {
+          closeConfigSheet();
+        }
+      });
+
+      rlForm.addEventListener("submit", async function (ev) {
+        ev.preventDefault();
+        rlSaveBtn.disabled = true;
+        try {
+          const payload = {
+            enabled: Boolean(rlEnabledInput.checked),
+            global_rpm: Number(rlGlobalRpmInput.value),
+            per_user_rpm: Number(rlPerUserRpmInput.value),
+            max_concurrent: Number(rlMaxConcurrentInput.value),
+          };
+          const saved = await window.GatewayUI.apiFetch("/config/rate-limits", {
+            method: "PUT",
+            body: payload,
+          });
+          rlEnabledInput.checked = Boolean(saved.enabled);
+          rlGlobalRpmInput.value = String(saved.global_rpm);
+          rlPerUserRpmInput.value = String(saved.per_user_rpm);
+          rlMaxConcurrentInput.value = String(saved.max_concurrent);
+          window.GatewayUI.toast("Rate-limit configuration saved.", "success");
+          closeConfigSheet();
+        } catch (err) {
+          window.GatewayUI.toast(err.message || "Failed to save rate-limit configuration.", "error");
+        } finally {
+          rlSaveBtn.disabled = false;
+        }
+      });
 
       function renderDashboardSkeleton() {
         const healthSkeletons = [0, 1, 2].map(function () {
