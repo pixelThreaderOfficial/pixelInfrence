@@ -329,10 +329,50 @@ def build_docs_payload(
             "id": "overview",
             "title": "Overview & Architecture",
             "summary": (
-                "Single-container FastAPI gateway built with uv, LangChain, and LangGraph. "
-                "Routes non-streaming chat completions across Groq, Google Gemini, and NVIDIA Nemotron "
-                "with round-robin API key balancing and automatic cooldown fallback."
+                "pixelInfrence is a single-container FastAPI inference gateway built with uv, LangChain, and LangGraph. "
+                "It routes non-streaming chat completions across Groq, Google Gemini, and NVIDIA Nemotron with "
+                "round-robin API key balancing and automatic cooldown fallback behind invite-only authentication."
             ),
+            "guides": [
+                {
+                    "heading": "How pixelInfrence works",
+                    "paragraphs": [
+                        (
+                            "Instead of hardcoding a single upstream provider SDK or API key inside each client script, "
+                            "your applications send standard OpenAI-style requests to POST /v1/chat/completions using a personal gw_... key. "
+                            "pixelInfrence authenticates the caller, hands the conversation to a compiled LangGraph StateGraph router, "
+                            "and selects an active upstream slot from Groq, Google Gemini, or NVIDIA Nemotron."
+                        ),
+                        (
+                            "Every upstream credential and model list lives strictly on the server inside Pydantic Settings. "
+                            "If a provider returns HTTP 429 or a quota error, KeyPoolManager places only that failing slot into "
+                            "temporary cooldown and immediately retries the next healthy key or fallback provider within the same request."
+                        ),
+                    ],
+                    "steps": [
+                        "Client sends POST /v1/chat/completions with Authorization: Bearer gw_... and a messages array.",
+                        "FastAPI validates the SHA-256 hash of the key against Supabase Postgres and updates last_used_at.",
+                        "LangGraph router picks the next active (provider, key_index, model) slot via round-robin.",
+                        "On upstream 429 or quota exhaustion, the failing slot cools down and LangGraph routes to the next slot.",
+                        "Gateway returns a normalized ChatCompletionResponse and logs token usage to usage_logs.",
+                    ],
+                },
+                {
+                    "heading": "Two distinct authentication boundaries",
+                    "paragraphs": [
+                        (
+                            "pixelInfrence separates human console access from programmatic model inference. "
+                            "Web consoles (/dashboard, /snapshot, /debug, /docs) and key-management endpoints (/keys) require "
+                            "a Supabase Auth JWT upgraded to Assurance Level 2 (AAL2) via 6-digit TOTP verification."
+                        ),
+                        (
+                            "Model inference on /v1/chat/completions never accepts user passwords or Supabase JWTs. "
+                            "It strictly requires a personal gw_... API key minted from your Dashboard so you can revoke "
+                            "individual scripts or environments at any time without rotating your login credentials."
+                        ),
+                    ],
+                },
+            ],
             "callouts": [
                 {
                     "kind": "info",
@@ -373,6 +413,30 @@ def build_docs_payload(
                 "Invite-only user lifecycle backed by Supabase Auth. Console routes require an AAL2 JWT "
                 "(password + 6-digit TOTP verification), while inference clients use personal gw_ API keys."
             ),
+            "guides": [
+                {
+                    "heading": "Invite-only onboarding and AAL2 enforcement",
+                    "paragraphs": [
+                        (
+                            "Public self-registration is disabled. An administrator issues a single-use invite via "
+                            "POST /admin/invite using the X-Admin-Secret header. pixelInfrence stores only the SHA-256 hash "
+                            "of the invite token in Postgres and emails a time-limited signup link through Resend."
+                        ),
+                        (
+                            "After completing /auth/signup and signing in with email and password on /auth/login, "
+                            "Supabase issues an AAL1 JWT. Every protected console API checks the JWT's aal claim and rejects "
+                            "AAL1 tokens with HTTP 403 until you enroll and verify a 6-digit TOTP authenticator factor."
+                        ),
+                    ],
+                    "steps": [
+                        "Admin calls POST /admin/invite -> Resend delivers https://<APP_DOMAIN>/signup?token=...",
+                        "User submits /auth/signup -> invite token is atomically marked used before creating the Supabase user.",
+                        "User signs in via POST /auth/login -> receives AAL1 access_token and enrolled TOTP factor list.",
+                        "If no factor is verified yet, /auth/mfa/enroll returns a TOTP QR code and manual base32 secret.",
+                        "Client calls /auth/mfa/challenge and /auth/mfa/verify -> Supabase returns an upgraded AAL2 JWT.",
+                    ],
+                },
+            ],
             "callouts": [
                 {
                     "kind": "warn",
@@ -513,6 +577,24 @@ def build_docs_payload(
                 "Personal gw_... API keys authenticate inference calls to POST /v1/chat/completions. "
                 "Keys are SHA-256 hashed at rest; the plaintext secret is shown exactly once at creation."
             ),
+            "guides": [
+                {
+                    "heading": "How personal gw_ keys work",
+                    "paragraphs": [
+                        (
+                            "Create separate keys for each project, machine, or collaborator environment (for example, "
+                            "local-dev, production-agent, or notebook). pixelInfrence prefixes every key with gw_ and a short "
+                            "identifying prefix, stores only its lowercase SHA-256 digest in Supabase Postgres, and discards "
+                            "the plaintext immediately after returning the creation response."
+                        ),
+                        (
+                            "When a request arrives on /v1/chat/completions, the gateway hashes the Bearer token, looks up "
+                            "the matching non-revoked row, updates last_used_at, and tags usage_logs with both your user_id "
+                            "and api_key_id for per-model auditing in /snapshot."
+                        ),
+                    ],
+                },
+            ],
             "callouts": [
                 {
                     "kind": "info",
@@ -574,6 +656,31 @@ def build_docs_payload(
                 "OpenAI-compatible non-streaming chat completion endpoint routed through the LangGraph "
                 "state machine with automatic key rotation and provider fallback."
             ),
+            "guides": [
+                {
+                    "heading": "Request lifecycle and model overrides",
+                    "paragraphs": [
+                        (
+                            "By default, omitting both provider and model lets pixelInfrence balance load round-robin across "
+                            "every configured provider and key slot. You can pin a specific provider (\"groq\", \"gemini\", "
+                            "or \"nvidia\") while still rotating across all keys and configured models for that provider, or "
+                            "pin an exact upstream model string."
+                        ),
+                        (
+                            "Reasoning models that emit thinking tokens are disabled by default (think=false) to preserve "
+                            "fast, predictable latency and honor max_tokens. Pass think=true when you explicitly want "
+                            "reasoning mode enabled; in that mode pixelInfrence omits max_tokens so thinking budgets are not "
+                            "truncated prematurely."
+                        ),
+                    ],
+                    "steps": [
+                        "Use OpenAI-compatible role/content messages (system, user, assistant).",
+                        "Inspect response.provider and response.model to see which slot actually served the completion.",
+                        "Inspect response.metrics for raw LangChain token and latency metadata.",
+                        "If all keys are temporarily in cooldown, handle HTTP 503 using its Retry-After header.",
+                    ],
+                },
+            ],
             "callouts": [
                 {
                     "kind": "warn",
@@ -631,6 +738,23 @@ def build_docs_payload(
                 "LangGraph orchestrates provider selection, round-robin key-slot indexing, model rotation, "
                 "and automatic cooldown/fallback when upstream 429 or quota errors occur."
             ),
+            "guides": [
+                {
+                    "heading": "Key-level vs model-level cooldown isolation",
+                    "paragraphs": [
+                        (
+                            "Rate limits on hosted LLM APIs are often enforced per-model as well as per-key. "
+                            "When GROQ_MODELS, GEMINI_MODELS, or NVIDIA_MODELS lists multiple models, KeyPoolManager tracks "
+                            "cooldowns cleanly so a 429 on one model does not unnecessarily block healthy fallback models "
+                            "or other providers."
+                        ),
+                        (
+                            "If a request explicitly pins model=\"...\" without pinning another fallback, pixelInfrence still "
+                            "rotates across all configured keys for that provider before returning HTTP 503 with Retry-After."
+                        ),
+                    ],
+                },
+            ],
             "callouts": [
                 {
                     "kind": "info",
@@ -668,6 +792,22 @@ def build_docs_payload(
                 "Built-in operational endpoints and web consoles for liveness checks, key-pool inspection, "
                 "token usage analytics, in-memory log tailing, and this documentation portal."
             ),
+            "guides": [
+                {
+                    "heading": "Observability without external infrastructure",
+                    "paragraphs": [
+                        (
+                            "pixelInfrence bundles an in-memory ring-buffer log store (DebugLogStore) and deduplicated "
+                            "exception cache directly inside the FastAPI process. Every HTTP request receives a unique "
+                            "X-Request-ID header so you can correlate client failures with redacted server logs on /debug."
+                        ),
+                        (
+                            "Use /snapshot to inspect aggregated prompt/completion token consumption per model from Supabase "
+                            "usage_logs alongside live key-pool slot status and connected integrations."
+                        ),
+                    ],
+                },
+            ],
             "callouts": [],
             "endpoints": [
                 {
@@ -788,6 +928,28 @@ def build_docs_payload(
                 "Single-container Docker deployment driven by Pydantic Settings (.env). "
                 "Supports comma-separated or indexed provider keys, custom domain resolution, and CORS allow-listing."
             ),
+            "guides": [
+                {
+                    "heading": "Deploying the single container",
+                    "paragraphs": [
+                        (
+                            "The entire FastAPI backend and static frontend bundle into one uv-based Docker image. "
+                            "Pass your secrets via --env-file .env behind a TLS reverse proxy (Caddy, Nginx, or Traefik) "
+                            "pointing to your APP_DOMAIN."
+                        ),
+                        (
+                            "In production (APP_ENV=production), verbose startup info logs are suppressed and security "
+                            "headers (nosniff, DENY, no-referrer, strict CSP) are enforced on every response."
+                        ),
+                    ],
+                    "steps": [
+                        "Apply supabase/schema.sql in your Supabase project SQL editor (invites, api_keys, usage_logs, password_resets).",
+                        "Populate .env from .env.example with Supabase keys, Resend API key, ADMIN_SECRET, and provider keys.",
+                        "Set APP_DOMAIN (e.g. infrence.pixelthreader.pro) so invite/reset emails and CORS resolve automatically.",
+                        "Build and run the container on port 8000 and verify GET /health returns 200 OK.",
+                    ],
+                },
+            ],
             "callouts": [
                 {
                     "kind": "info",
@@ -829,7 +991,7 @@ def build_docs_payload(
     return {
         "base_url": base_url,
         "gateway": {
-            "title": "LLM Inference Gateway",
+            "title": "pixelInfrence",
             "version": "0.1.0",
             "app_env": settings.app_env,
             "key_cooldown_seconds": settings.key_cooldown_seconds,

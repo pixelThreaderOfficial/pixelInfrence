@@ -3,26 +3,26 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Documentation — LLM Inference Gateway</title>
+  <title>Documentation — pixelInfrence</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%234f46e5' stroke-width='2'%3E%3Cpath d='M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5'/%3E%3C/svg%3E">
   <script>(function(){try{document.documentElement.setAttribute("data-theme",localStorage.getItem("gw_theme")==="dark"?"dark":"light");}catch(_e){document.documentElement.setAttribute("data-theme","light");}})();</script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/styles.css?v=5">
+  <link href="https://fonts.googleapis.com/css2?family=Cascadia+Code:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/styles.css?v=6">
 </head>
 <body>
   <header class="app-header">
     <div class="app-header-inner">
       <div class="header-brand">
         <div class="brand-mark" aria-hidden="true">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
             <path d="M12 2L2 7l10 5 10-5-10-5z"/>
             <path d="M2 17l10 5 10-5"/>
             <path d="M2 12l10 5 10-5"/>
           </svg>
         </div>
-        <span class="brand-title">LLM Gateway</span>
+        <span class="brand-title">pixelInfrence</span>
         <span id="docs-meta" class="brand-env">AAL2</span>
       </div>
 
@@ -35,7 +35,11 @@
 
       <div class="header-actions">
         <button id="cmdk-open-btn" type="button" class="cmdk-trigger" aria-label="Open command palette">
-          <span>Quick jump</span>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+            <circle cx="11" cy="11" r="8"/>
+            <path d="M21 21l-4.3-4.3"/>
+          </svg>
+          <span>Search</span>
           <span class="kbd">⌘K</span>
         </button>
         <button id="theme-toggle-btn" type="button" class="theme-toggle-btn" aria-label="Toggle theme"></button>
@@ -50,7 +54,7 @@
     <div class="docs-layout">
       <aside class="docs-sidebar" aria-label="Documentation navigation">
         <div class="docs-search-wrap">
-          <input id="docs-search-input" type="search" placeholder="Filter pages..." autocomplete="off" aria-label="Search documentation">
+          <input id="docs-search-input" type="search" placeholder="Search" autocomplete="off" aria-label="Search documentation">
           <span id="docs-search-kbd" class="kbd docs-kbd">/</span>
         </div>
         <div class="docs-search-meta">
@@ -68,11 +72,11 @@
   <div id="cmdk-backdrop" class="cmdk-backdrop hidden" role="dialog" aria-modal="true" aria-label="Search documentation">
     <div class="cmdk-panel">
       <div class="cmdk-input-wrap">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" class="muted" aria-hidden="true">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" class="muted" aria-hidden="true">
           <circle cx="11" cy="11" r="8"/>
           <path d="M21 21l-4.3-4.3"/>
         </svg>
-        <input id="cmdk-input" type="search" placeholder="Jump to page, endpoint, parameter, or error code..." autocomplete="off">
+        <input id="cmdk-input" type="search" placeholder="Jump to guide, endpoint, parameter, or error code" autocomplete="off">
         <span class="kbd">Esc</span>
       </div>
       <div id="cmdk-results" class="cmdk-results"></div>
@@ -113,16 +117,109 @@
       };
 
       const NAV_GROUPS = [
-        { label: "Get Started", ids: ["overview", "authentication", "api-keys"] },
-        { label: "API Reference", ids: ["completions", "providers-routing"] },
+        { label: "Get started", ids: ["overview", "authentication", "api-keys"] },
+        { label: "API reference", ids: ["completions", "providers-routing"] },
         { label: "Operations", ids: ["operations", "deployment"] },
       ];
+
+      const ICON_PATHS = {
+        overview: [
+          { tag: "path", d: "M12 2L2 7l10 5 10-5-10-5z" },
+          { tag: "path", d: "M2 17l10 5 10-5" },
+          { tag: "path", d: "M2 12l10 5 10-5" },
+        ],
+        authentication: [
+          { tag: "rect", x: "3", y: "11", width: "18", height: "11", rx: "2" },
+          { tag: "path", d: "M7 11V7a5 5 0 0 1 10 0v4" },
+        ],
+        "api-keys": [
+          { tag: "circle", cx: "7.5", cy: "15.5", r: "5.5" },
+          { tag: "path", d: "m21 2-9.6 9.6" },
+          { tag: "path", d: "m15.5 7.5 3 3L22 7l-3-3" },
+        ],
+        completions: [
+          { tag: "path", d: "M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" },
+        ],
+        "providers-routing": [
+          { tag: "circle", cx: "18", cy: "18", r: "3" },
+          { tag: "circle", cx: "6", cy: "6", r: "3" },
+          { tag: "path", d: "M6 21V9a9 9 0 0 0 9 9" },
+        ],
+        operations: [
+          { tag: "polyline", points: "22 12 18 12 15 21 9 3 6 12 2 12" },
+        ],
+        deployment: [
+          { tag: "rect", x: "2", y: "3", width: "20", height: "8", rx: "2" },
+          { tag: "rect", x: "2", y: "13", width: "20", height: "8", rx: "2" },
+          { tag: "line", x1: "6", y1: "7", x2: "6.01", y2: "7" },
+          { tag: "line", x1: "6", y1: "17", x2: "6.01", y2: "17" },
+        ],
+        info: [
+          { tag: "circle", cx: "12", cy: "12", r: "10" },
+          { tag: "line", x1: "12", y1: "16", x2: "12", y2: "12" },
+          { tag: "line", x1: "12", y1: "8", x2: "12.01", y2: "8" },
+        ],
+        warn: [
+          { tag: "path", d: "M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" },
+          { tag: "line", x1: "12", y1: "9", x2: "12", y2: "13" },
+          { tag: "line", x1: "12", y1: "17", x2: "12.01", y2: "17" },
+        ],
+        copy: [
+          { tag: "rect", x: "9", y: "9", width: "13", height: "13", rx: "2" },
+          { tag: "path", d: "M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" },
+        ],
+        check: [
+          { tag: "polyline", points: "20 6 9 17 4 12" },
+        ],
+        chevron: [
+          { tag: "polyline", points: "9 18 15 12 9 6" },
+        ],
+        sliders: [
+          { tag: "line", x1: "4", y1: "21", x2: "4", y2: "14" },
+          { tag: "line", x1: "4", y1: "10", x2: "4", y2: "3" },
+          { tag: "line", x1: "12", y1: "21", x2: "12", y2: "12" },
+          { tag: "line", x1: "12", y1: "8", x2: "12", y2: "3" },
+          { tag: "line", x1: "20", y1: "21", x2: "20", y2: "16" },
+          { tag: "line", x1: "20", y1: "12", x2: "20", y2: "3" },
+          { tag: "line", x1: "1", y1: "14", x2: "7", y2: "14" },
+          { tag: "line", x1: "9", y1: "8", x2: "15", y2: "8" },
+          { tag: "line", x1: "17", y1: "16", x2: "23", y2: "16" },
+        ],
+        book: [
+          { tag: "path", d: "M4 19.5A2.5 2.5 0 0 1 6.5 17H20" },
+          { tag: "path", d: "M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" },
+        ],
+      };
+
+      function createIcon(name, size) {
+        const px = size || 16;
+        const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+        svg.setAttribute("width", String(px));
+        svg.setAttribute("height", String(px));
+        svg.setAttribute("viewBox", "0 0 24 24");
+        svg.setAttribute("fill", "none");
+        svg.setAttribute("stroke", "currentColor");
+        svg.setAttribute("stroke-width", "1.5");
+        svg.setAttribute("stroke-linecap", "round");
+        svg.setAttribute("stroke-linejoin", "round");
+        svg.setAttribute("aria-hidden", "true");
+
+        (ICON_PATHS[name] || ICON_PATHS.book).forEach(function (spec) {
+          const el = document.createElementNS("http://www.w3.org/2000/svg", spec.tag);
+          Object.keys(spec).forEach(function (attr) {
+            if (attr !== "tag") el.setAttribute(attr, spec[attr]);
+          });
+          svg.appendChild(el);
+        });
+        return svg;
+      }
 
       let docsPayload = null;
       let activeSectionId = null;
       let filteredMatches = [];
       let customBaseUrl = "";
       let customApiKey = "";
+      let personalizerOpen = false;
       let cmdkItems = [];
       let cmdkIndex = 0;
 
@@ -167,8 +264,10 @@
           fuzzyScore(query, section.summary),
           fuzzyScore(query, section.id)
         );
-        (section.keywords || []).forEach(function (kw) {
-          best = Math.max(best, fuzzyScore(query, kw));
+        (section.guides || []).forEach(function (g) {
+          best = Math.max(best, fuzzyScore(query, g.heading));
+          (g.paragraphs || []).forEach(function (p) { best = Math.max(best, fuzzyScore(query, p)); });
+          (g.steps || []).forEach(function (st) { best = Math.max(best, fuzzyScore(query, st)); });
         });
         (section.endpoints || []).forEach(function (ep) {
           best = Math.max(
@@ -187,9 +286,7 @@
         (section.tables || []).forEach(function (tbl) {
           best = Math.max(best, fuzzyScore(query, tbl.title));
           (tbl.rows || []).forEach(function (row) {
-            row.forEach(function (cell) {
-              best = Math.max(best, fuzzyScore(query, cell));
-            });
+            row.forEach(function (cell) { best = Math.max(best, fuzzyScore(query, cell)); });
           });
         });
         return best;
@@ -229,14 +326,17 @@
         return frag;
       }
 
+      function setCopyButtonContent(btn, copied, defaultText) {
+        btn.replaceChildren(createIcon(copied ? "check" : "copy", 14), document.createTextNode(copied ? "Copied" : defaultText));
+        btn.classList.toggle("copied", Boolean(copied));
+      }
+
       function buildTable(columns, rows) {
         const wrap = createEl("div", "table-wrap");
         const table = createEl("table");
         const thead = createEl("thead");
         const headTr = createEl("tr");
-        columns.forEach(function (col) {
-          headTr.appendChild(createEl("th", "", col));
-        });
+        columns.forEach(function (col) { headTr.appendChild(createEl("th", "", col)); });
         thead.appendChild(headTr);
         table.appendChild(thead);
 
@@ -245,11 +345,8 @@
           const tr = createEl("tr");
           row.forEach(function (cell, idx) {
             const td = createEl("td");
-            if (idx === 0) {
-              td.appendChild(createEl("code", "", cell));
-            } else {
-              td.textContent = String(cell);
-            }
+            if (idx === 0) td.appendChild(createEl("code", "", cell));
+            else td.textContent = String(cell);
             tr.appendChild(td);
           });
           tbody.appendChild(tr);
@@ -271,11 +368,7 @@
             p.required === true ||
             String(p.required || "").toLowerCase() === "yes" ||
             String(p.required || "").toLowerCase() === "true";
-          if (isReq) {
-            badges.appendChild(createEl("span", "param-req", "required"));
-          } else {
-            badges.appendChild(createEl("span", "", "optional"));
-          }
+          badges.appendChild(createEl("span", isReq ? "param-req" : "", isReq ? "required" : "optional"));
           meta.appendChild(badges);
           row.appendChild(meta);
           row.appendChild(createEl("div", "param-desc", p.description));
@@ -291,8 +384,9 @@
         const wrap = createEl("div", "code-block-wrap");
         const header = createEl("div", "code-header");
         const tabs = createEl("div", "code-tabs");
-        const copyBtn = createEl("button", "copy-code-btn", "Copy");
+        const copyBtn = createEl("button", "copy-code-btn");
         copyBtn.type = "button";
+        setCopyButtonContent(copyBtn, false, "Copy");
         header.appendChild(tabs);
         header.appendChild(copyBtn);
 
@@ -309,9 +403,7 @@
           btn.type = "button";
           btn.addEventListener("click", function () {
             activeKey = key;
-            Array.from(tabs.children).forEach(function (child) {
-              child.classList.remove("active");
-            });
+            Array.from(tabs.children).forEach(function (child) { child.classList.remove("active"); });
             btn.classList.add("active");
             renderCode();
           });
@@ -322,12 +414,8 @@
           const text = personalizeCode(examples[activeKey] || "");
           if (navigator.clipboard && navigator.clipboard.writeText) {
             navigator.clipboard.writeText(text).then(function () {
-              copyBtn.textContent = "Copied";
-              copyBtn.classList.add("copied");
-              window.setTimeout(function () {
-                copyBtn.textContent = "Copy";
-                copyBtn.classList.remove("copied");
-              }, 1600);
+              setCopyButtonContent(copyBtn, true, "Copy");
+              window.setTimeout(function () { setCopyButtonContent(copyBtn, false, "Copy"); }, 1600);
             }).catch(function () {});
           }
         });
@@ -336,6 +424,12 @@
         wrap.appendChild(header);
         wrap.appendChild(pre);
         return wrap;
+      }
+
+      function setAccordionOpen(acc, open) {
+        acc.setAttribute("data-open", open ? "true" : "false");
+        const btn = acc.querySelector(".endpoint-accordion-summary");
+        if (btn) btn.setAttribute("aria-expanded", open ? "true" : "false");
       }
 
       function selectSection(sectionId, anchorId, updateHash) {
@@ -350,8 +444,8 @@
         if (anchorId) {
           const target = document.getElementById(anchorId);
           if (target) {
-            if (target.tagName === "DETAILS") {
-              target.open = true;
+            if (target.classList.contains("endpoint-accordion")) {
+              setAccordionOpen(target, true);
             }
             target.scrollIntoView({ behavior: "smooth", block: "start" });
             return;
@@ -382,9 +476,7 @@
           .map(function (section) { return { section: section, score: scoreSection(query, section) }; })
           .filter(function (item) { return item.score > 0; });
 
-        if (query) {
-          filteredMatches.sort(function (a, b) { return b.score - a.score; });
-        }
+        if (query) filteredMatches.sort(function (a, b) { return b.score - a.score; });
 
         searchCountEl.textContent = filteredMatches.length + (filteredMatches.length === 1 ? " page" : " pages");
 
@@ -395,14 +487,18 @@
         function appendNavBtn(s) {
           const btn = createEl("button", "docs-nav-link" + (s.id === activeSectionId ? " active" : ""));
           btn.type = "button";
-          btn.appendChild(createEl("span", "", s.title));
+          const labelWrap = createEl("span", "docs-nav-label");
+          const iconBox = createEl("span", "docs-nav-icon");
+          iconBox.appendChild(createIcon(s.id, 16));
+          labelWrap.appendChild(iconBox);
+          labelWrap.appendChild(createEl("span", "", s.title));
+          btn.appendChild(labelWrap);
+
           const epCount = (s.endpoints || []).length;
           if (epCount > 0) {
             btn.appendChild(createEl("span", "docs-nav-count", String(epCount)));
           }
-          btn.addEventListener("click", function () {
-            selectSection(s.id, null, true);
-          });
+          btn.addEventListener("click", function () { selectSection(s.id, null, true); });
           navListEl.appendChild(btn);
         }
 
@@ -426,21 +522,22 @@
         left.appendChild(createEl("p", "", section.summary));
 
         const cta = createEl("div", "docs-hero-cta");
-        const startBtn = createEl("button", "btn btn-primary", "Explore Chat Completions");
+        const startBtn = createEl("button", "btn btn-primary");
         startBtn.type = "button";
-        startBtn.addEventListener("click", function () {
-          selectSection("completions", null, true);
-        });
+        startBtn.appendChild(createIcon("completions", 15));
+        startBtn.appendChild(document.createTextNode("Explore Chat Completions"));
+        startBtn.addEventListener("click", function () { selectSection("completions", null, true); });
         cta.appendChild(startBtn);
 
-        const copyBaseBtn = createEl("button", "btn btn-secondary", "Copy Base URL");
+        const copyBaseBtn = createEl("button", "btn btn-secondary");
         copyBaseBtn.type = "button";
+        setCopyButtonContent(copyBaseBtn, false, "Copy Base URL");
         copyBaseBtn.addEventListener("click", function () {
           const base = customBaseUrl.trim() || (docsPayload && docsPayload.base_url) || window.location.origin;
           if (navigator.clipboard && navigator.clipboard.writeText) {
             navigator.clipboard.writeText(base).then(function () {
-              copyBaseBtn.textContent = "Copied Base URL";
-              window.setTimeout(function () { copyBaseBtn.textContent = "Copy Base URL"; }, 1600);
+              setCopyButtonContent(copyBaseBtn, true, "Copy Base URL");
+              window.setTimeout(function () { setCopyButtonContent(copyBaseBtn, false, "Copy Base URL"); }, 1600);
             }).catch(function () {});
           }
         });
@@ -514,8 +611,93 @@
           mainEl.appendChild(header);
         }
 
-        // Snippet Personalizer Bar
+        // Written Prose Documentation (Editorial Guides)
+        const guides = section.guides || [];
+        if (guides.length) {
+          const proseSection = createEl("section", "docs-prose-section");
+          guides.forEach(function (guide) {
+            const block = createEl("div", "docs-guide-block");
+            block.appendChild(createEl("h3", "", guide.heading));
+            (guide.paragraphs || []).forEach(function (para) {
+              block.appendChild(createEl("p", "", para));
+            });
+            if ((guide.steps || []).length) {
+              const ol = createEl("ol", "docs-steps");
+              guide.steps.forEach(function (stepText, idx) {
+                const li = createEl("li", "docs-step-item");
+                li.appendChild(createEl("span", "docs-step-num", String(idx + 1)));
+                li.appendChild(createEl("span", "", stepText));
+                ol.appendChild(li);
+              });
+              block.appendChild(ol);
+            }
+            proseSection.appendChild(block);
+          });
+          mainEl.appendChild(proseSection);
+        }
+
+        (section.callouts || []).forEach(function (c) {
+          const box = createEl("div", "callout " + (c.kind === "warn" ? "callout-warn" : "callout-info"));
+          const row = createEl("div", "callout-row");
+          const icon = createEl("span", "callout-icon");
+          icon.appendChild(createIcon(c.kind === "warn" ? "warn" : "info", 16));
+          row.appendChild(icon);
+          const content = createEl("div");
+          content.appendChild(createEl("div", "callout-title", c.title));
+          content.appendChild(createEl("div", "callout-body", c.body));
+          row.appendChild(content);
+          box.appendChild(row);
+          mainEl.appendChild(box);
+        });
+
+        const endpoints = section.endpoints || [];
+        const tables = section.tables || [];
+
+        // Compact Toolbar + Collapsible Snippet Personalizer
+        const toolbar = createEl("div", "docs-toolbar");
+        const countLabel = createEl(
+          "span",
+          "muted",
+          endpoints.length
+            ? endpoints.length + (endpoints.length === 1 ? " endpoint" : " endpoints")
+            : (tables.length ? tables.length + " reference" : "Examples")
+        );
+        countLabel.style.fontSize = "0.8rem";
+        toolbar.appendChild(countLabel);
+
+        const actions = createEl("div", "docs-toolbar-actions");
+        const customBtn = createEl("button", "btn btn-secondary btn-sm");
+        customBtn.type = "button";
+        customBtn.appendChild(createIcon("sliders", 14));
+        customBtn.appendChild(document.createTextNode("Customize snippets"));
+        actions.appendChild(customBtn);
+
+        if (endpoints.length > 1) {
+          const expandAllBtn = createEl("button", "btn btn-secondary btn-sm", "Expand all");
+          expandAllBtn.type = "button";
+          const collapseAllBtn = createEl("button", "btn btn-secondary btn-sm", "Collapse all");
+          collapseAllBtn.type = "button";
+
+          expandAllBtn.addEventListener("click", function () {
+            mainEl.querySelectorAll(".endpoint-accordion").forEach(function (acc) { setAccordionOpen(acc, true); });
+          });
+          collapseAllBtn.addEventListener("click", function () {
+            mainEl.querySelectorAll(".endpoint-accordion").forEach(function (acc) { setAccordionOpen(acc, false); });
+          });
+
+          actions.appendChild(expandAllBtn);
+          actions.appendChild(collapseAllBtn);
+        }
+        toolbar.appendChild(actions);
+        mainEl.appendChild(toolbar);
+
+        // Collapsible Snippet Personalizer Drawer
+        const drawer = createEl("div", "docs-personalizer-drawer");
+        drawer.setAttribute("data-open", personalizerOpen ? "true" : "false");
+        const drawerInner = createEl("div");
         const personalizer = createEl("div", "docs-personalizer");
+        personalizer.style.marginBottom = "0";
+
         const baseField = createEl("div", "docs-personalizer-field");
         const baseLbl = createEl("label", "", "Base URL (live in snippets)");
         baseLbl.htmlFor = "personalize-base-url";
@@ -540,7 +722,14 @@
 
         personalizer.appendChild(baseField);
         personalizer.appendChild(keyField);
-        mainEl.appendChild(personalizer);
+        drawerInner.appendChild(personalizer);
+        drawer.appendChild(drawerInner);
+        mainEl.appendChild(drawer);
+
+        customBtn.addEventListener("click", function () {
+          personalizerOpen = !personalizerOpen;
+          drawer.setAttribute("data-open", personalizerOpen ? "true" : "false");
+        });
 
         function refreshSnippets() {
           customBaseUrl = baseInput.value;
@@ -552,49 +741,6 @@
         }
         baseInput.addEventListener("input", refreshSnippets);
         keyInput.addEventListener("input", refreshSnippets);
-
-        (section.callouts || []).forEach(function (c) {
-          const box = createEl("div", "callout " + (c.kind === "warn" ? "callout-warn" : "callout-info"));
-          box.appendChild(createEl("div", "callout-title", c.title));
-          box.appendChild(createEl("div", "callout-body", c.body));
-          mainEl.appendChild(box);
-        });
-
-        const endpoints = section.endpoints || [];
-        const tables = section.tables || [];
-
-        if (endpoints.length > 1 || tables.length > 0 || section.examples) {
-          const toolbar = createEl("div", "docs-toolbar");
-          const countLabel = createEl(
-            "span",
-            "muted",
-            endpoints.length
-              ? endpoints.length + (endpoints.length === 1 ? " endpoint" : " endpoints")
-              : section.title
-          );
-          countLabel.style.fontSize = "0.8rem";
-          toolbar.appendChild(countLabel);
-
-          if (endpoints.length > 1) {
-            const actions = createEl("div", "docs-toolbar-actions");
-            const expandAllBtn = createEl("button", "btn btn-secondary btn-sm", "Expand all");
-            expandAllBtn.type = "button";
-            const collapseAllBtn = createEl("button", "btn btn-secondary btn-sm", "Collapse all");
-            collapseAllBtn.type = "button";
-
-            expandAllBtn.addEventListener("click", function () {
-              mainEl.querySelectorAll("details.endpoint-accordion").forEach(function (d) { d.open = true; });
-            });
-            collapseAllBtn.addEventListener("click", function () {
-              mainEl.querySelectorAll("details.endpoint-accordion").forEach(function (d) { d.open = false; });
-            });
-
-            actions.appendChild(expandAllBtn);
-            actions.appendChild(collapseAllBtn);
-            toolbar.appendChild(actions);
-          }
-          mainEl.appendChild(toolbar);
-        }
 
         tables.forEach(function (tbl) {
           const card = createEl("section", "docs-card");
@@ -608,14 +754,15 @@
 
         endpoints.forEach(function (ep, idx) {
           const anchorId = "ep-" + slugify(ep.method + "-" + ep.path);
-          const details = createEl("details", "endpoint-accordion");
-          details.id = anchorId;
-          // Open automatically if there's only 1 endpoint on the page, or it's the first endpoint
-          if (endpoints.length === 1 || idx === 0) {
-            details.open = true;
-          }
+          const isOpen = endpoints.length === 1 || idx === 0;
+          const acc = createEl("div", "endpoint-accordion");
+          acc.id = anchorId;
+          acc.setAttribute("data-open", isOpen ? "true" : "false");
 
-          const summary = createEl("summary", "endpoint-accordion-summary");
+          const summary = createEl("button", "endpoint-accordion-summary");
+          summary.type = "button";
+          summary.setAttribute("aria-expanded", isOpen ? "true" : "false");
+
           const left = createEl("div", "endpoint-summary-left");
           left.appendChild(createEl("span", "method-badge method-" + String(ep.method || "GET").toLowerCase(), ep.method));
           left.appendChild(createEl("span", "endpoint-path", ep.path));
@@ -626,31 +773,35 @@
           if (ep.auth) {
             right.appendChild(createEl("span", "badge badge-info", ep.auth));
           }
-          const copyPathBtn = createEl("button", "copy-url-btn", "Copy URL");
+          const copyPathBtn = createEl("button", "copy-url-btn");
           copyPathBtn.type = "button";
+          setCopyButtonContent(copyPathBtn, false, "Copy URL");
           copyPathBtn.addEventListener("click", function (ev) {
-            ev.preventDefault();
             ev.stopPropagation();
             const base = (customBaseUrl.trim() || (docsPayload && docsPayload.base_url) || "").replace(/\/+$/, "");
             if (navigator.clipboard && navigator.clipboard.writeText) {
               navigator.clipboard.writeText(base + ep.path).then(function () {
-                copyPathBtn.textContent = "Copied";
-                copyPathBtn.classList.add("copied");
-                window.setTimeout(function () {
-                  copyPathBtn.textContent = "Copy URL";
-                  copyPathBtn.classList.remove("copied");
-                }, 1500);
+                setCopyButtonContent(copyPathBtn, true, "Copy URL");
+                window.setTimeout(function () { setCopyButtonContent(copyPathBtn, false, "Copy URL"); }, 1500);
               }).catch(function () {});
             }
           });
           right.appendChild(copyPathBtn);
 
-          const chev = createEl("span", "endpoint-chevron", "›");
+          const chev = createEl("span", "endpoint-chevron");
+          chev.appendChild(createIcon("chevron", 16));
           right.appendChild(chev);
           summary.appendChild(right);
-          details.appendChild(summary);
 
+          summary.addEventListener("click", function () {
+            const currentlyOpen = acc.getAttribute("data-open") === "true";
+            setAccordionOpen(acc, !currentlyOpen);
+          });
+
+          const collapse = createEl("div", "endpoint-accordion-collapse");
+          const inner = createEl("div", "endpoint-accordion-inner");
           const body = createEl("div", "endpoint-accordion-body");
+
           const desc = createEl("p", "", ep.summary);
           desc.style.color = "var(--text-secondary)";
           desc.style.marginBottom = "14px";
@@ -674,13 +825,14 @@
 
           if (ep.examples) {
             const codeEl = buildCodeTabs(ep.examples);
-            if (codeEl) {
-              body.appendChild(codeEl);
-            }
+            if (codeEl) body.appendChild(codeEl);
           }
 
-          details.appendChild(body);
-          mainEl.appendChild(details);
+          inner.appendChild(body);
+          collapse.appendChild(inner);
+          acc.appendChild(summary);
+          acc.appendChild(collapse);
+          mainEl.appendChild(acc);
         });
 
         if (section.examples) {
@@ -740,7 +892,7 @@
         (docsPayload.sections || []).forEach(function (s) {
           const sScore = scoreSection(q, s);
           if (sScore > 0) {
-            candidates.push({ title: s.title, meta: "Page", sectionId: s.id, anchorId: null, score: sScore + 40 });
+            candidates.push({ title: s.title, meta: "Guide", sectionId: s.id, anchorId: null, score: sScore + 40 });
           }
           (s.endpoints || []).forEach(function (ep) {
             const epScore = Math.max(fuzzyScore(q, ep.method + " " + ep.path), fuzzyScore(q, ep.summary));
@@ -772,7 +924,10 @@
         cmdkItems.forEach(function (item, idx) {
           const btn = createEl("button", "cmdk-item" + (idx === 0 ? " active" : ""));
           btn.type = "button";
-          btn.appendChild(createEl("span", "", item.title));
+          const left = createEl("span", "docs-nav-label");
+          left.appendChild(createIcon(item.sectionId, 15));
+          left.appendChild(document.createTextNode(item.title));
+          btn.appendChild(left);
           btn.appendChild(createEl("span", "cmdk-item-meta", item.meta));
           btn.addEventListener("click", function () {
             closeCmdk();
