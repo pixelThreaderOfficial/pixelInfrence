@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Cascadia+Code:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/styles.css?v=6">
+  <link rel="stylesheet" href="/static/styles.css?v=8">
 </head>
 <body>
   <header class="app-header">
@@ -90,7 +90,7 @@
         <table>
           <thead>
             <tr>
-              <th>Time (UTC)</th>
+              <th>Time</th>
               <th>Level</th>
               <th>Request ID</th>
               <th>Logger</th>
@@ -103,7 +103,7 @@
     </section>
   </div>
 
-  <script src="/static/app.js?v=4"></script>
+  <script src="/static/app.js?v=5"></script>
   <script>
     (function () {
       GatewayUI.initTheme(document.getElementById("theme-toggle-btn"));
@@ -135,7 +135,7 @@
           card.className = "health-card";
 
           const title = document.createElement("h3");
-          title.textContent = provider;
+          title.textContent = GatewayUI.formatProviderName(provider);
           card.appendChild(title);
 
           if (!slots.length) {
@@ -153,8 +153,8 @@
               val.className = slot.status === "active" ? "badge badge-ok" : "badge badge-warn";
               val.textContent =
                 slot.status === "active"
-                  ? "active"
-                  : `cooldown (${slot.cooldown_remaining_seconds}s)`;
+                  ? "Active"
+                  : `Cooldown · ${slot.cooldown_remaining_seconds}s`;
               row.append(label, val);
               card.appendChild(row);
             }
@@ -214,7 +214,8 @@
             pm.className = "muted";
             pm.style.fontSize = "0.8rem";
             pm.style.marginTop = "4px";
-            pm.textContent = `Provider: ${err.provider || "auto"} · Model: ${err.model || "default"} · Last seen: ${err.last_seen_at}`;
+            const seenStr = GatewayUI.formatTime(err.last_seen_at, { relative: true });
+            pm.textContent = `Provider: ${err.provider ? GatewayUI.formatProviderName(err.provider) : "Auto"} · Model: ${err.model || "default"} · Last seen: ${seenStr}`;
             card.appendChild(pm);
           }
 
@@ -256,7 +257,8 @@
           const tdTime = document.createElement("td");
           tdTime.className = "mono";
           tdTime.style.fontSize = "0.78rem";
-          tdTime.textContent = entry.timestamp.replace("T", " ").slice(0, 19);
+          tdTime.textContent = GatewayUI.formatTime(entry.timestamp, { timeOnly: true });
+          if (entry.timestamp) tdTime.title = new Date(entry.timestamp).toLocaleString();
 
           const tdLevel = document.createElement("td");
           const badge = document.createElement("span");
@@ -265,9 +267,21 @@
           tdLevel.appendChild(badge);
 
           const tdReq = document.createElement("td");
-          tdReq.className = "mono";
-          tdReq.style.fontSize = "0.78rem";
-          tdReq.textContent = entry.request_id || "—";
+          if (entry.request_id) {
+            const chip = document.createElement("button");
+            chip.type = "button";
+            chip.className = "req-chip";
+            chip.title = "Filter by " + entry.request_id;
+            chip.textContent = entry.request_id;
+            chip.addEventListener("click", () => {
+              searchInput.value = entry.request_id;
+              refreshAll();
+            });
+            tdReq.appendChild(chip);
+          } else {
+            tdReq.className = "muted";
+            tdReq.textContent = "—";
+          }
 
           const tdLogger = document.createElement("td");
           tdLogger.className = "mono";
@@ -299,8 +313,8 @@
             GatewayUI.apiFetch(`/debug/logs?${params.toString()}`, { auth: true }),
           ]);
 
-          metaEl.textContent = `Signed in as ${overview.user.email || overview.user.user_id} (${overview.user.aal.toUpperCase()}) · Log level: ${overview.log_level}`;
-          uptimeEl.textContent = `Uptime: ${overview.summary.uptime_seconds}s`;
+          metaEl.textContent = `${overview.user.email || overview.user.user_id} · Log level: ${overview.log_level} · Live buffer`;
+          uptimeEl.textContent = `Uptime ${GatewayUI.formatDuration(overview.summary.uptime_seconds)}`;
           renderSlots(overview.providers);
           renderErrors(errorsData.errors || []);
           renderLogs(logsData.logs || []);

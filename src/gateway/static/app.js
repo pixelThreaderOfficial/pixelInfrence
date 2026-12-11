@@ -344,6 +344,59 @@
     return current;
   }
 
+  function formatTime(iso, options) {
+    if (!iso) {
+      return "—";
+    }
+    const opts = options || {};
+    const date = new Date(iso);
+    if (Number.isNaN(date.getTime())) {
+      return String(iso);
+    }
+    const diffSec = Math.round((Date.now() - date.getTime()) / 1000);
+    if (opts.relative && diffSec >= -5 && diffSec < 86400) {
+      if (diffSec < 15) return "Just now";
+      if (diffSec < 60) return diffSec + "s ago";
+      if (diffSec < 3600) return Math.floor(diffSec / 60) + "m ago";
+      return Math.floor(diffSec / 3600) + "h ago";
+    }
+    if (opts.timeOnly) {
+      return date.toLocaleTimeString([], {
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+      });
+    }
+    return date.toLocaleString([], {
+      month: "short",
+      day: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  }
+
+  function formatDuration(totalSeconds) {
+    const secs = Math.max(0, Math.round(Number(totalSeconds || 0)));
+    if (secs < 60) return secs + "s";
+    const mins = Math.floor(secs / 60);
+    const remSecs = secs % 60;
+    if (mins < 60) return mins + "m " + remSecs + "s";
+    const hours = Math.floor(mins / 60);
+    const remMins = mins % 60;
+    if (hours < 24) return hours + "h " + remMins + "m";
+    const days = Math.floor(hours / 24);
+    const remHours = hours % 24;
+    return days + "d " + remHours + "h";
+  }
+
+  function formatProviderName(id) {
+    const key = String(id || "").trim().toLowerCase();
+    if (key === "groq") return "Groq";
+    if (key === "gemini") return "Google Gemini";
+    if (key === "nvidia") return "NVIDIA Nemotron";
+    return id ? String(id) : "Unknown";
+  }
+
   applyTheme(getTheme());
 
   window.GatewayUI = {
@@ -364,5 +417,8 @@
     renderQrCode: renderQrCode,
     apiFetch: apiFetch,
     highlightCode: highlightCode,
+    formatTime: formatTime,
+    formatDuration: formatDuration,
+    formatProviderName: formatProviderName,
   };
 })();

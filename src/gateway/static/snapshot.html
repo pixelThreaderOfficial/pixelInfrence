@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Cascadia+Code:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/styles.css?v=6">
+  <link rel="stylesheet" href="/static/styles.css?v=8">
 </head>
 <body>
   <header class="app-header">
@@ -131,7 +131,7 @@
         <table>
           <thead>
             <tr>
-              <th>Time (UTC)</th>
+              <th>Time</th>
               <th>Provider</th>
               <th>Model</th>
               <th>Prompt</th>
@@ -146,7 +146,7 @@
     </section>
   </div>
 
-  <script src="/static/app.js?v=4"></script>
+  <script src="/static/app.js?v=5"></script>
   <script>
     (function () {
       GatewayUI.initTheme(document.getElementById("theme-toggle-btn"));
@@ -213,7 +213,7 @@
           const tr = document.createElement("tr");
 
           const tdProv = document.createElement("td");
-          tdProv.textContent = row.provider || "—";
+          tdProv.textContent = GatewayUI.formatProviderName(row.provider);
           tr.appendChild(tdProv);
 
           const tdModel = document.createElement("td");
@@ -270,17 +270,19 @@
 
           const badge = document.createElement("span");
           badge.className = badgeClassForStatus(item.status);
-          badge.textContent = item.status || "unknown";
+          const stText = String(item.status || "unknown");
+          badge.textContent = stText.charAt(0).toUpperCase() + stText.slice(1);
 
           header.appendChild(title);
           header.appendChild(badge);
           card.appendChild(header);
 
           const cat = document.createElement("div");
-          cat.className = "muted";
-          cat.style.fontSize = "0.78rem";
-          cat.style.marginBottom = "4px";
-          cat.textContent = "Category: " + (item.category || "other");
+          cat.className = "category-tag";
+          const catRaw = String(item.category || "other");
+          const catMap = { llm: "Provider", provider: "Provider", orchestration: "Orchestration", router: "Router", database: "Database", database_auth: "Auth & Database", db: "Database", email: "Email", mcp: "MCP" };
+          const catPretty = catRaw.replace(/_/g, " ");
+          cat.textContent = catMap[catRaw.toLowerCase()] || (catPretty.charAt(0).toUpperCase() + catPretty.slice(1));
           card.appendChild(cat);
 
           const detail = document.createElement("div");
@@ -296,10 +298,11 @@
       function renderCache(cache) {
         const summary = cache.summary || {};
         const uptimeSec = summary.uptime_seconds != null ? summary.uptime_seconds : 0;
-        cacheUptimePill.textContent = "Uptime: " + uptimeSec + "s";
+        const uptimeHuman = GatewayUI.formatDuration(uptimeSec);
+        cacheUptimePill.textContent = "Uptime " + uptimeHuman;
 
         const summaryCards = [
-          { label: "Uptime (s)", value: formatNumber(uptimeSec) },
+          { label: "Uptime", value: uptimeHuman },
           { label: "Buffered Logs", value: formatNumber(summary.log_count) },
           { label: "Cached Errors", value: formatNumber(summary.error_count) },
         ].map((item) => {
@@ -323,7 +326,7 @@
           card.className = "health-card";
 
           const title = document.createElement("h3");
-          title.textContent = provider;
+          title.textContent = GatewayUI.formatProviderName(provider);
           card.appendChild(title);
 
           if (!slots.length) {
@@ -345,8 +348,8 @@
                 slot.status === "active" ? "badge badge-ok" : "badge badge-warn";
               badge.textContent =
                 slot.status === "active"
-                  ? "active"
-                  : "cooldown (" + slot.cooldown_remaining_seconds + "s)";
+                  ? "Active"
+                  : "Cooldown · " + slot.cooldown_remaining_seconds + "s";
 
               row.appendChild(label);
               row.appendChild(badge);
@@ -381,7 +384,9 @@
 
           const right = document.createElement("span");
           right.className = "muted";
-          right.textContent = err.last_seen || err.timestamp || "";
+          const rawErrTime = err.last_seen || err.timestamp || "";
+          right.textContent = GatewayUI.formatTime(rawErrTime, { relative: true });
+          if (rawErrTime) right.title = new Date(rawErrTime).toLocaleString();
 
           header.appendChild(left);
           header.appendChild(right);
@@ -415,12 +420,12 @@
           const tr = document.createElement("tr");
 
           const tdTime = document.createElement("td");
-          tdTime.className = "mono";
-          tdTime.textContent = row.created_at || "—";
+          tdTime.textContent = GatewayUI.formatTime(row.created_at, { relative: true });
+          if (row.created_at) tdTime.title = new Date(row.created_at).toLocaleString();
           tr.appendChild(tdTime);
 
           const tdProv = document.createElement("td");
-          tdProv.textContent = row.provider || "—";
+          tdProv.textContent = GatewayUI.formatProviderName(row.provider);
           tr.appendChild(tdProv);
 
           const tdModel = document.createElement("td");
@@ -458,14 +463,14 @@
           const data = await GatewayUI.apiFetch("/snapshot/data");
           GatewayUI.hideAlert(alertEl);
           if (data.user && data.user.email) {
-            metaEl.textContent =
-              "Signed in as " +
-              data.user.email +
-              " (" +
-              (data.user.aal || "aal2") +
-              ") · Token usage, cache & connections";
+            metaEl.textContent = data.user.email + " · Token usage, key-pool cache, and connected integrations";
           }
-          generatedAtPill.textContent = "Updated: " + (data.generated_at || "—");
+          if (data.generated_at) {
+            generatedAtPill.textContent = "Updated " + GatewayUI.formatTime(data.generated_at, { timeOnly: true });
+            generatedAtPill.title = new Date(data.generated_at).toLocaleString();
+          } else {
+            generatedAtPill.textContent = "Updated —";
+          }
 
           const usage = data.usage || {};
           const cache = data.cache || {};

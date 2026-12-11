@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Cascadia+Code:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/styles.css?v=6">
+  <link rel="stylesheet" href="/static/styles.css?v=8">
 </head>
 <body>
   <header class="app-header">
@@ -150,7 +150,7 @@
     </section>
   </div>
 
-  <script src="/static/app.js?v=4"></script>
+  <script src="/static/app.js?v=5"></script>
   <script>
     (function () {
       "use strict";
@@ -216,12 +216,11 @@
         window.location.replace("/login");
       });
 
-      function formatTimestamp(iso) {
+      function formatTimestamp(iso, fallback) {
         if (!iso) {
-          return "—";
+          return fallback || "—";
         }
-        const date = new Date(iso);
-        return Number.isNaN(date.getTime()) ? String(iso) : date.toLocaleString();
+        return window.GatewayUI.formatTime(iso);
       }
 
       async function loadHealth() {
@@ -243,7 +242,7 @@
 
             const title = document.createElement("div");
             title.className = "health-provider";
-            title.textContent = name;
+            title.textContent = window.GatewayUI.formatProviderName(name);
 
             const badges = document.createElement("div");
             badges.className = "badge-row";
@@ -299,7 +298,7 @@
             createdTd.textContent = formatTimestamp(item.created_at);
 
             const lastUsedTd = document.createElement("td");
-            lastUsedTd.textContent = formatTimestamp(item.last_used_at);
+            lastUsedTd.textContent = formatTimestamp(item.last_used_at, "Never");
 
             const statusTd = document.createElement("td");
             const badge = document.createElement("span");
