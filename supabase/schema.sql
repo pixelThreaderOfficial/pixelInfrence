@@ -116,3 +116,24 @@ create policy "password_resets_service_role_all"
     to service_role
     using (true)
     with check (true);
+
+-- 5. Gateway rate-limit & concurrency configuration (singleton row id = 'default')
+create table if not exists public.gateway_rate_limits (
+    id text primary key default 'default',
+    enabled boolean not null default true,
+    global_rpm integer not null default 120,
+    per_user_rpm integer not null default 60,
+    max_concurrent integer not null default 50,
+    updated_at timestamptz not null default now(),
+    updated_by uuid null
+);
+
+alter table public.gateway_rate_limits enable row level security;
+
+drop policy if exists "gateway_rate_limits_service_role_all" on public.gateway_rate_limits;
+create policy "gateway_rate_limits_service_role_all"
+    on public.gateway_rate_limits
+    for all
+    to service_role
+    using (true)
+    with check (true);

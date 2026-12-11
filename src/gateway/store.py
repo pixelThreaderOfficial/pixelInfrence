@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import logging
 import threading
 from typing import Any, Protocol
 import uuid
 
 from supabase import Client, create_client
 
-from gateway.config import Settings
+from gateway.config import Settings, redact_text
+
+logger = logging.getLogger("gateway.store")
 
 
 def _utc_now_iso() -> str:
@@ -90,6 +93,22 @@ class GatewayStore(Protocol):
 
     def list_usage_logs(self, limit: int = 200) -> list[dict[str, Any]]:
         """List recent usage log entries ordered newest-first."""
+        ...
+
+    def get_rate_limit_config(self) -> dict[str, Any] | None:
+        """Fetch persisted rate-limit configuration, or None if not set."""
+        ...
+
+    def upsert_rate_limit_config(
+        self,
+        *,
+        enabled: bool,
+        global_rpm: int,
+        per_user_rpm: int,
+        max_concurrent: int,
+        updated_by: str | None = None,
+    ) -> dict[str, Any]:
+        """Persist updated rate-limit and concurrency configuration."""
         ...
 
 
@@ -229,6 +248,54 @@ class SupabaseGatewayStore:
         )
         return [dict(row) for row in (response.data or [])]
 
+    def get_rate_limit_config(self) -> dict[str, Any] | None:
+        try:
+            client = self._get_client()
+            response = (
+                client.table("gateway_rate_limits")
+                .select("enabled, global_rpm, per_user_rpm, max_concurrent, updated_at")
+                .eq("id", "default")
+                .limit(1)
+                .execute()
+            )
+            if not response.data:
+                return None
+            return dict(response.data[0])
+        except Exception as exc:
+            logger.warning(
+                "Unable to load gateway_rate_limits config (falling back to defaults): %s",
+                redact_text(str(exc), self._settings),
+            )
+            return None
+
+    def upsert_rate_limit_config(
+        self,
+        *,
+        enabled: bool,
+        global_rpm: int,
+        per_user_rpm: int,
+        max_concurrent: int,
+        updated_by: str | None = None,
+    ) -> dict[str, Any]:
+        client = self._get_client()
+        payload: dict[str, Any] = {
+            "id": "default",
+            "enabled": bool(enabled),
+            "global_rpm": int(global_rpm),
+            "per_user_rpm": int(per_user_rpm),
+            "max_concurrent": int(max_concurrent),
+            "updated_at": _utc_now_iso(),
+            "updated_by": updated_by,
+        }
+        response = (
+            client.table("gateway_rate_limits")
+            .upsert(payload, on_conflict="id")
+            .execute()
+        )
+        if response.data:
+            return dict(response.data[0])
+        return payload
+
     def revoke_api_key(
         self, *, user_id: str, key_id: str, revoked_at: str
     ) -> bool:
@@ -310,6 +377,54 @@ class SupabaseGatewayStore:
         )
         return [dict(row) for row in (response.data or [])]
 
+    def get_rate_limit_config(self) -> dict[str, Any] | None:
+        try:
+            client = self._get_client()
+            response = (
+                client.table("gateway_rate_limits")
+                .select("enabled, global_rpm, per_user_rpm, max_concurrent, updated_at")
+                .eq("id", "default")
+                .limit(1)
+                .execute()
+            )
+            if not response.data:
+                return None
+            return dict(response.data[0])
+        except Exception as exc:
+            logger.warning(
+                "Unable to load gateway_rate_limits config (falling back to defaults): %s",
+                redact_text(str(exc), self._settings),
+            )
+            return None
+
+    def upsert_rate_limit_config(
+        self,
+        *,
+        enabled: bool,
+        global_rpm: int,
+        per_user_rpm: int,
+        max_concurrent: int,
+        updated_by: str | None = None,
+    ) -> dict[str, Any]:
+        client = self._get_client()
+        payload: dict[str, Any] = {
+            "id": "default",
+            "enabled": bool(enabled),
+            "global_rpm": int(global_rpm),
+            "per_user_rpm": int(per_user_rpm),
+            "max_concurrent": int(max_concurrent),
+            "updated_at": _utc_now_iso(),
+            "updated_by": updated_by,
+        }
+        response = (
+            client.table("gateway_rate_limits")
+            .upsert(payload, on_conflict="id")
+            .execute()
+        )
+        if response.data:
+            return dict(response.data[0])
+        return payload
+
 
 class InMemoryGatewayStore:
     """Thread-safe in-memory GatewayStore for deterministic testing."""
@@ -320,6 +435,7 @@ class InMemoryGatewayStore:
         self.password_resets: dict[str, dict[str, Any]] = {}
         self.api_keys: dict[str, dict[str, Any]] = {}
         self.usage_logs: list[dict[str, Any]] = []
+        self.rate_limit_config: dict[str, Any] | None = None
 
     def create_invite(
         self, *, email: str, token_hash: str, expires_at: str
@@ -472,3 +588,31 @@ class InMemoryGatewayStore:
     def list_usage_logs(self, limit: int = 200) -> list[dict[str, Any]]:
         with self._lock:
             return [dict(row) for row in reversed(self.usage_logs)][:limit]
+
+    def get_rate_limit_config(self) -> dict[str, Any] | None:
+        with self._lock:
+            if self.rate_limit_config is None:
+                return None
+            return dict(self.rate_limit_config)
+
+    def upsert_rate_limit_config(
+        self,
+        *,
+        enabled: bool,
+        global_rpm: int,
+        per_user_rpm: int,
+        max_concurrent: int,
+        updated_by: str | None = None,
+    ) -> dict[str, Any]:
+        with self._lock:
+            record = {
+                "id": "default",
+                "enabled": bool(enabled),
+                "global_rpm": int(global_rpm),
+                "per_user_rpm": int(per_user_rpm),
+                "max_concurrent": int(max_concurrent),
+                "updated_at": _utc_now_iso(),
+                "updated_by": updated_by,
+            }
+            self.rate_limit_config = record
+            return dict(record)

@@ -217,3 +217,22 @@ class ResetPasswordResponse(BaseModel):
 
     status: Literal["reset"] = "reset"
     message: str = "Password has been updated. You can now sign in."
+
+
+class RateLimitConfigResponse(BaseModel):
+    """Active rate-limit and concurrency configuration."""
+
+    enabled: bool
+    global_rpm: int = Field(ge=1, le=100000)
+    per_user_rpm: int = Field(ge=1, le=100000)
+    max_concurrent: int = Field(ge=1, le=10000)
+    updated_at: str | None = None
+
+
+class UpdateRateLimitConfigRequest(BaseModel):
+    """Payload to update rate-limit and concurrency settings."""
+
+    enabled: bool
+    global_rpm: int = Field(ge=1, le=100000)
+    per_user_rpm: int = Field(ge=1, le=100000)
+    max_concurrent: int = Field(ge=1, le=10000)

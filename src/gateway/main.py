@@ -69,10 +69,12 @@ from gateway.schemas import (
     MFAEnrollResponse,
     MFAVerifyRequest,
     MFAVerifyResponse,
+    RateLimitConfigResponse,
     ResetPasswordRequest,
     ResetPasswordResponse,
     SignupRequest,
     SignupResponse,
+    UpdateRateLimitConfigRequest,
 )
 from gateway.startup import run_dev_startup_checks
 from gateway.store import GatewayStore, SupabaseGatewayStore
@@ -427,7 +429,7 @@ def create_app(
         CORSMiddleware,
         allow_origins=resolved_settings.resolved_allowed_origins(),
         allow_credentials=True,
-        allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
+        allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
         allow_headers=[
             "Authorization",
             "Content-Type",
@@ -446,6 +448,16 @@ def create_app(
         "max_concurrent": resolved_settings.max_concurrent_requests,
         "updated_at": None,
     }
+    persisted_rl = resolved_store.get_rate_limit_config()
+    if persisted_rl is not None:
+        rate_limit_state["enabled"] = bool(persisted_rl.get("enabled", rate_limit_state["enabled"]))
+        rate_limit_state["global_rpm"] = int(persisted_rl.get("global_rpm", rate_limit_state["global_rpm"]))
+        rate_limit_state["per_user_rpm"] = int(persisted_rl.get("per_user_rpm", rate_limit_state["per_user_rpm"]))
+        rate_limit_state["max_concurrent"] = int(
+            persisted_rl.get("max_concurrent", rate_limit_state["max_concurrent"])
+        )
+        rate_limit_state["updated_at"] = persisted_rl.get("updated_at")
+        concurrency_limiter.set_limit(rate_limit_state["max_concurrent"])
     application.state.completion_rate_limiter = completion_rate_limiter
     application.state.concurrency_limiter = concurrency_limiter
     application.state.rate_limit_config = rate_limit_state
@@ -701,6 +713,53 @@ def create_app(
         user: AuthenticatedUser = Depends(get_current_user),
     ) -> dict[str, Any]:
         return _build_snapshot_payload(user)
+
+    @application.get("/config/rate-limits", response_model=RateLimitConfigResponse)
+    def get_rate_limits_config(
+        user: AuthenticatedUser = Depends(get_current_user),
+    ) -> RateLimitConfigResponse:
+        del user
+        return RateLimitConfigResponse(
+            enabled=bool(rate_limit_state["enabled"]),
+            global_rpm=int(rate_limit_state["global_rpm"]),
+            per_user_rpm=int(rate_limit_state["per_user_rpm"]),
+            max_concurrent=int(rate_limit_state["max_concurrent"]),
+            updated_at=rate_limit_state.get("updated_at"),
+        )
+
+    @application.put("/config/rate-limits", response_model=RateLimitConfigResponse)
+    def update_rate_limits_config(
+        payload: UpdateRateLimitConfigRequest,
+        user: AuthenticatedUser = Depends(get_current_user),
+    ) -> RateLimitConfigResponse:
+        saved = resolved_store.upsert_rate_limit_config(
+            enabled=payload.enabled,
+            global_rpm=payload.global_rpm,
+            per_user_rpm=payload.per_user_rpm,
+            max_concurrent=payload.max_concurrent,
+            updated_by=user.user_id,
+        )
+        rate_limit_state["enabled"] = bool(saved.get("enabled", payload.enabled))
+        rate_limit_state["global_rpm"] = int(saved.get("global_rpm", payload.global_rpm))
+        rate_limit_state["per_user_rpm"] = int(saved.get("per_user_rpm", payload.per_user_rpm))
+        rate_limit_state["max_concurrent"] = int(saved.get("max_concurrent", payload.max_concurrent))
+        rate_limit_state["updated_at"] = saved.get("updated_at")
+        concurrency_limiter.set_limit(rate_limit_state["max_concurrent"])
+        logger.info(
+            "Rate-limit config updated by %s: enabled=%s global_rpm=%d per_user_rpm=%d max_concurrent=%d",
+            user.email or user.user_id,
+            rate_limit_state["enabled"],
+            rate_limit_state["global_rpm"],
+            rate_limit_state["per_user_rpm"],
+            rate_limit_state["max_concurrent"],
+        )
+        return RateLimitConfigResponse(
+            enabled=bool(rate_limit_state["enabled"]),
+            global_rpm=int(rate_limit_state["global_rpm"]),
+            per_user_rpm=int(rate_limit_state["per_user_rpm"]),
+            max_concurrent=int(rate_limit_state["max_concurrent"]),
+            updated_at=rate_limit_state.get("updated_at"),
+        )
 
     @application.post("/snapshot/email")
     def snapshot_email(

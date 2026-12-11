@@ -229,3 +229,134 @@ def test_concurrency_limiter_caps_in_flight_requests_and_returns_503() -> None:
     rejected = [r for r in responses if r.status_code == 503][0]
     assert rejected.headers.get("Retry-After") == "1"
     assert app.state.concurrency_limiter.in_flight == 0
+
+
+def test_config_rate_limits_requires_aal2_and_allows_cors_put() -> None:
+    app = create_app(settings=_make_settings(), store=InMemoryGatewayStore())
+    client = TestClient(app)
+
+    assert client.get("/config/rate-limits").status_code == 401
+    assert (
+        client.put(
+            "/config/rate-limits",
+            json={"enabled": True, "global_rpm": 100, "per_user_rpm": 50, "max_concurrent": 20},
+        ).status_code
+        == 401
+    )
+
+    aal1 = _make_jwt(aal="aal1")
+    assert (
+        client.get(
+            "/config/rate-limits",
+            headers={"Authorization": f"Bearer {aal1}"},
+        ).status_code
+        == 403
+    )
+    assert (
+        client.put(
+            "/config/rate-limits",
+            headers={"Authorization": f"Bearer {aal1}"},
+            json={"enabled": True, "global_rpm": 100, "per_user_rpm": 50, "max_concurrent": 20},
+        ).status_code
+        == 403
+    )
+
+    cors_resp = client.options(
+        "/config/rate-limits",
+        headers={
+            "Origin": "http://localhost:8000",
+            "Access-Control-Request-Method": "PUT",
+        },
+    )
+    assert cors_resp.status_code == 200
+    assert "PUT" in cors_resp.headers.get("access-control-allow-methods", "")
+
+
+def test_config_rate_limits_persists_and_updates_live_enforcement() -> None:
+    store = InMemoryGatewayStore()
+    raw_key = "gw_cfg_test_key_1234567890"
+    store.create_api_key(user_id="u1", name="k1", key_prefix=raw_key[:10], key_hash=hash_token(raw_key))
+
+    app = create_app(
+        settings=_make_settings(
+            rate_limits_enabled=True,
+            global_rate_limit_per_min=120,
+            per_user_rate_limit_per_min=60,
+            max_concurrent_requests=50,
+        ),
+        model_factory=_fake_model_factory(),
+        store=store,
+    )
+    client = TestClient(app)
+    aal2 = _make_jwt(user_id="admin-1", aal="aal2")
+
+    initial = client.get("/config/rate-limits", headers={"Authorization": f"Bearer {aal2}"})
+    assert initial.status_code == 200
+    assert initial.json()["global_rpm"] == 120
+    assert initial.json()["per_user_rpm"] == 60
+    assert initial.json()["max_concurrent"] == 50
+    assert initial.json()["enabled"] is True
+
+    updated = client.put(
+        "/config/rate-limits",
+        headers={"Authorization": f"Bearer {aal2}"},
+        json={
+            "enabled": True,
+            "global_rpm": 10,
+            "per_user_rpm": 1,
+            "max_concurrent": 5,
+        },
+    )
+    assert updated.status_code == 200
+    body = updated.json()
+    assert body["global_rpm"] == 10
+    assert body["per_user_rpm"] == 1
+    assert body["max_concurrent"] == 5
+    assert body["updated_at"] is not None
+    assert app.state.concurrency_limiter.limit == 5
+
+    # Live enforcement uses updated per_user_rpm=1 immediately
+    r1 = client.post(
+        "/v1/chat/completions",
+        headers={"Authorization": f"Bearer {raw_key}"},
+        json={"messages": [{"role": "user", "content": "one"}]},
+    )
+    assert r1.status_code == 200
+    r2 = client.post(
+        "/v1/chat/completions",
+        headers={"Authorization": f"Bearer {raw_key}"},
+        json={"messages": [{"role": "user", "content": "two"}]},
+    )
+    assert r2.status_code == 429
+
+    # New app instance backed by same store loads persisted config on startup
+    app2 = create_app(settings=_make_settings(), store=store)
+    client2 = TestClient(app2)
+    persisted = client2.get("/config/rate-limits", headers={"Authorization": f"Bearer {aal2}"})
+    assert persisted.status_code == 200
+    assert persisted.json()["per_user_rpm"] == 1
+    assert persisted.json()["global_rpm"] == 10
+    assert app2.state.concurrency_limiter.limit == 5
+
+
+def test_supabase_store_get_rate_limit_config_graceful_fallback_on_missing_table() -> None:
+    store = SupabaseGatewayStore(_make_settings())
+
+    class _MissingTableQuery:
+        def select(self, *_args: Any, **_kwargs: Any) -> "_MissingTableQuery":
+            return self
+
+        def eq(self, *_args: Any, **_kwargs: Any) -> "_MissingTableQuery":
+            return self
+
+        def limit(self, *_args: Any, **_kwargs: Any) -> "_MissingTableQuery":
+            return self
+
+        def execute(self) -> Any:
+            raise RuntimeError("Could not find the table 'public.gateway_rate_limits' in the schema cache")
+
+    fake_client = MagicMock()
+    fake_client.table.return_value = _MissingTableQuery()
+    store._client = fake_client
+
+    assert store.get_rate_limit_config() is None
