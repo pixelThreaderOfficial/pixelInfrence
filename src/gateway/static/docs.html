@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Documentation — LLM Inference Gateway</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <div id="docs-root" class="docs-shell"></div>
+  <script src="/static/app.js"></script>
+  <script>
+    (function () {
+      "use strict";
+      const session = GatewayUI.requireAuth();
+      if (!session) {
+        return;
+      }
+
+      const root = document.getElementById("docs-root");
+      GatewayUI.apiFetch("/docs/data")
+        .then(function (payload) {
+          const pre = document.createElement("pre");
+          pre.textContent = JSON.stringify(payload, null, 2);
+          root.replaceChildren(pre);
+        })
+        .catch(function (err) {
+          const msg = document.createElement("p");
+          msg.textContent = err && err.message ? err.message : "Failed to load documentation.";
+          root.replaceChildren(msg);
+        });
+    })();
+  </script>
+</body>
+</html>

@@ -36,6 +36,7 @@ from gateway.auth import (
 )
 from gateway.config import Settings, get_settings, redact_text
 from gateway.debug import DebugLogHandler, DebugLogStore, reset_request_id, set_request_id
+from gateway.docs_data import build_docs_payload
 from gateway.providers import build_chat_model
 from gateway.router import (
     AllKeysExhaustedError,
@@ -374,6 +375,9 @@ def create_app(
         title="LLM Inference Gateway",
         version="0.1.0",
         lifespan=lifespan,
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
     )
     application.add_middleware(
         CORSMiddleware,
@@ -603,6 +607,20 @@ def create_app(
     @application.get("/snapshot", include_in_schema=False)
     def snapshot_page() -> FileResponse:
         return FileResponse(STATIC_DIR / "snapshot.html")
+
+    @application.get("/docs", include_in_schema=False)
+    def docs_page() -> FileResponse:
+        return FileResponse(STATIC_DIR / "docs.html")
+
+    @application.get("/docs/data")
+    def docs_data(
+        user: AuthenticatedUser = Depends(get_current_user),
+    ) -> dict[str, Any]:
+        return {
+            "user": {"user_id": user.user_id, "email": user.email, "aal": user.aal},
+            "generated_at": datetime.now(timezone.utc).isoformat(),
+            **build_docs_payload(resolved_settings, key_pool.snapshot_slots()),
+        }
 
     @application.get("/snapshot/data")
     def snapshot_data(
