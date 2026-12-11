@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/styles.css?v=4">
+  <link rel="stylesheet" href="/static/styles.css?v=5">
 </head>
 <body>
   <header class="app-header">
@@ -350,6 +350,9 @@
         if (anchorId) {
           const target = document.getElementById(anchorId);
           if (target) {
+            if (target.tagName === "DETAILS") {
+              target.open = true;
+            }
             target.scrollIntoView({ behavior: "smooth", block: "start" });
             return;
           }
@@ -557,34 +560,77 @@
           mainEl.appendChild(box);
         });
 
-        const hasSectionExamples = Boolean(section.examples && Object.keys(section.examples).length);
-        const targetContainer = hasSectionExamples ? createEl("div", "stripe-endpoint-specs") : mainEl;
+        const endpoints = section.endpoints || [];
+        const tables = section.tables || [];
 
-        (section.tables || []).forEach(function (tbl) {
+        if (endpoints.length > 1 || tables.length > 0 || section.examples) {
+          const toolbar = createEl("div", "docs-toolbar");
+          const countLabel = createEl(
+            "span",
+            "muted",
+            endpoints.length
+              ? endpoints.length + (endpoints.length === 1 ? " endpoint" : " endpoints")
+              : section.title
+          );
+          countLabel.style.fontSize = "0.8rem";
+          toolbar.appendChild(countLabel);
+
+          if (endpoints.length > 1) {
+            const actions = createEl("div", "docs-toolbar-actions");
+            const expandAllBtn = createEl("button", "btn btn-secondary btn-sm", "Expand all");
+            expandAllBtn.type = "button";
+            const collapseAllBtn = createEl("button", "btn btn-secondary btn-sm", "Collapse all");
+            collapseAllBtn.type = "button";
+
+            expandAllBtn.addEventListener("click", function () {
+              mainEl.querySelectorAll("details.endpoint-accordion").forEach(function (d) { d.open = true; });
+            });
+            collapseAllBtn.addEventListener("click", function () {
+              mainEl.querySelectorAll("details.endpoint-accordion").forEach(function (d) { d.open = false; });
+            });
+
+            actions.appendChild(expandAllBtn);
+            actions.appendChild(collapseAllBtn);
+            toolbar.appendChild(actions);
+          }
+          mainEl.appendChild(toolbar);
+        }
+
+        tables.forEach(function (tbl) {
           const card = createEl("section", "docs-card");
           card.id = "tbl-" + slugify(tbl.title);
           const h3 = createEl("h3", "", tbl.title);
           h3.style.marginBottom = "12px";
           card.appendChild(h3);
           card.appendChild(buildTable(tbl.columns, tbl.rows));
-          targetContainer.appendChild(card);
+          mainEl.appendChild(card);
         });
 
-        (section.endpoints || []).forEach(function (ep) {
+        endpoints.forEach(function (ep, idx) {
           const anchorId = "ep-" + slugify(ep.method + "-" + ep.path);
-          const card = createEl("article", "docs-card");
-          card.id = anchorId;
+          const details = createEl("details", "endpoint-accordion");
+          details.id = anchorId;
+          // Open automatically if there's only 1 endpoint on the page, or it's the first endpoint
+          if (endpoints.length === 1 || idx === 0) {
+            details.open = true;
+          }
 
-          const head = createEl("div", "docs-endpoint-head");
-          const titleGroup = createEl("div", "docs-endpoint-title");
-          titleGroup.appendChild(createEl("span", "method-badge method-" + String(ep.method || "GET").toLowerCase(), ep.method));
-          titleGroup.appendChild(createEl("span", "endpoint-path", ep.path));
-          if (ep.auth) titleGroup.appendChild(createEl("span", "badge badge-info", ep.auth));
-          head.appendChild(titleGroup);
+          const summary = createEl("summary", "endpoint-accordion-summary");
+          const left = createEl("div", "endpoint-summary-left");
+          left.appendChild(createEl("span", "method-badge method-" + String(ep.method || "GET").toLowerCase(), ep.method));
+          left.appendChild(createEl("span", "endpoint-path", ep.path));
+          left.appendChild(createEl("span", "endpoint-summary-desc", ep.summary));
+          summary.appendChild(left);
 
+          const right = createEl("div", "endpoint-summary-right");
+          if (ep.auth) {
+            right.appendChild(createEl("span", "badge badge-info", ep.auth));
+          }
           const copyPathBtn = createEl("button", "copy-url-btn", "Copy URL");
           copyPathBtn.type = "button";
-          copyPathBtn.addEventListener("click", function () {
+          copyPathBtn.addEventListener("click", function (ev) {
+            ev.preventDefault();
+            ev.stopPropagation();
             const base = (customBaseUrl.trim() || (docsPayload && docsPayload.base_url) || "").replace(/\/+$/, "");
             if (navigator.clipboard && navigator.clipboard.writeText) {
               navigator.clipboard.writeText(base + ep.path).then(function () {
@@ -597,43 +643,57 @@
               }).catch(function () {});
             }
           });
-          head.appendChild(copyPathBtn);
-          card.appendChild(head);
+          right.appendChild(copyPathBtn);
 
+          const chev = createEl("span", "endpoint-chevron", "›");
+          right.appendChild(chev);
+          summary.appendChild(right);
+          details.appendChild(summary);
+
+          const body = createEl("div", "endpoint-accordion-body");
           const desc = createEl("p", "", ep.summary);
           desc.style.color = "var(--text-secondary)";
           desc.style.marginBottom = "14px";
-          card.appendChild(desc);
+          body.appendChild(desc);
 
           if ((ep.parameters || []).length) {
             const pTitle = createEl("h3", "", "Parameters");
             pTitle.style.marginBottom = "6px";
-            card.appendChild(pTitle);
-            card.appendChild(buildParamList(ep.parameters));
+            body.appendChild(pTitle);
+            body.appendChild(buildParamList(ep.parameters));
           }
 
           if ((ep.errors || []).length) {
             const eTitle = createEl("h3", "", "Error responses");
             eTitle.style.margin = "18px 0 8px";
-            card.appendChild(eTitle);
-            card.appendChild(buildTable(["Status", "Meaning"], ep.errors.map(function (er) {
+            body.appendChild(eTitle);
+            body.appendChild(buildTable(["Status", "Meaning"], ep.errors.map(function (er) {
               return [String(er.status), er.meaning];
             })));
           }
 
-          targetContainer.appendChild(card);
+          if (ep.examples) {
+            const codeEl = buildCodeTabs(ep.examples);
+            if (codeEl) {
+              body.appendChild(codeEl);
+            }
+          }
+
+          details.appendChild(body);
+          mainEl.appendChild(details);
         });
 
-        if (hasSectionExamples) {
-          const split = createEl("div", "stripe-endpoint-block");
-          split.style.paddingTop = "0";
-          split.style.borderBottom = "none";
-          const codeCol = createEl("div", "stripe-endpoint-code");
+        if (section.examples) {
           const codeEl = buildCodeTabs(section.examples);
-          if (codeEl) codeCol.appendChild(codeEl);
-          split.appendChild(targetContainer);
-          split.appendChild(codeCol);
-          mainEl.appendChild(split);
+          if (codeEl) {
+            const card = createEl("section", "docs-card");
+            card.id = "examples-" + section.id;
+            const h3 = createEl("h3", "", "Code examples");
+            h3.style.marginBottom = "12px";
+            card.appendChild(h3);
+            card.appendChild(codeEl);
+            mainEl.appendChild(card);
+          }
         }
 
         const pager = createEl("div", "docs-pager");

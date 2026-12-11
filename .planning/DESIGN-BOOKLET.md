@@ -31,8 +31,8 @@
 
 ---
 
-## 3. Hero Banners & Stripe-Style Multi-View Docs
+## 3. Hero Banners & Collapsible Single-Column Docs
 
 - **Hero Headers:** `/docs` Overview features a 2-column hero (bold display headline, summary, primary action, and live gateway integration card). Console pages (`/dashboard`, `/snapshot`, `/debug`) feature clean editorial hero strips with live status context.
-- **Stripe 2-Column API Reference (`/docs`):** Within API pages, endpoint prose & two-column parameter specs sit on the left while the syntax-highlighted code workbench (Request + Example Response) sits in a sticky right column.
-- **Cache Busting:** Always version static asset URLs (`/static/styles.css?v=4`, `/static/app.js?v=4`) and serve `/static/*` with `Cache-Control: no-cache, must-revalidate`.
+- **Spacious Reading Canvas & Collapsible Endpoints (`/docs`):** `/docs` uses a `248px` left sidebar plus a **single-column reading canvas** (never a cramped 2-column split inside content). Multi-endpoint sections render as clean **collapsible endpoint accordions** with `Expand all / Collapse all` controls so dense sections (`Authentication`, `Operations`) stay calm, scannable, and unclipped.
+- **Cache Busting:** Always version static asset URLs (`/static/styles.css?v=5`, `/static/app.js?v=4`) and serve `/static/*` with `Cache-Control: no-cache, must-revalidate`.

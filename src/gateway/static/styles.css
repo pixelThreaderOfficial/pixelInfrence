@@ -1022,10 +1022,110 @@ input::placeholder { color: var(--text-muted); }
 .status-dot.warn { background: #f59e0b; }
 .status-dot.off  { background: var(--text-muted); }
 
-/* Center Docs Canvas */
+/* Spacious Single-Column Docs Canvas & Collapsible Endpoint Accordions */
 .docs-main {
   min-width: 0;
+  max-width: 960px;
   animation: gw-surface-in 170ms var(--ease-out) both;
+}
+
+.docs-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.docs-toolbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.endpoint-accordion {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  margin-bottom: 12px;
+  box-shadow: var(--card-shadow);
+  overflow: hidden;
+  transition: border-color 140ms var(--ease-out);
+}
+
+.endpoint-accordion:hover {
+  border-color: var(--border-strong);
+}
+
+.endpoint-accordion-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 18px;
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+  transition: background-color 120ms var(--ease-out);
+}
+
+.endpoint-accordion-summary::-webkit-details-marker {
+  display: none;
+}
+
+.endpoint-accordion-summary:hover {
+  background: var(--bg-inset);
+}
+
+.endpoint-accordion[open] > .endpoint-accordion-summary {
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--bg-inset);
+}
+
+.endpoint-summary-left {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+}
+
+.endpoint-summary-desc {
+  font-size: 0.83rem;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 420px;
+}
+
+.endpoint-summary-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.endpoint-chevron {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  color: var(--text-muted);
+  transition: transform 160ms var(--ease-out), color 140ms var(--ease-out);
+}
+
+.endpoint-accordion[open] .endpoint-chevron {
+  transform: rotate(90deg);
+  color: var(--text-primary);
+}
+
+.endpoint-accordion-body {
+  padding: 18px 20px 20px;
+  animation: gw-surface-in 150ms var(--ease-out) both;
 }
 
 .docs-breadcrumb {
