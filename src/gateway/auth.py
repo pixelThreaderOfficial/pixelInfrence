@@ -9,10 +9,11 @@ import hashlib
 import hmac
 import html as html_lib
 import logging
+import math
 import secrets
 import threading
 import time
-from typing import Any, Protocol
+from typing import Any, Callable, Protocol
 
 from fastapi import Depends, HTTPException, Request, status
 import jwt
@@ -659,12 +660,40 @@ def authenticate_api_key(request: Request) -> dict[str, Any]:
     return record
 
 
-class SlidingWindowRateLimiter:
-    """Thread-safe in-memory sliding-window rate limiter."""
+@dataclass(frozen=True)
+class RateLimitResult:
+    """Result metadata for a sliding-window rate-limit check or peek."""
 
-    def __init__(self) -> None:
+    allowed: bool
+    limit: int
+    remaining: int
+    reset_after: int
+    retry_after: int
+    scope: str = ""
+
+
+class SlidingWindowRateLimiter:
+    """Thread-safe in-memory sliding-window rate limiter with atomic multi-key checks."""
+
+    def __init__(self, *, clock: Callable[[], float] = time.monotonic) -> None:
+        self._clock = clock
         self._lock = threading.Lock()
         self._buckets: dict[str, deque[float]] = {}
+        self._bucket_windows: dict[str, float] = {}
+        self._calls = 0
+
+    def _prune_stale_locked(self, now: float, default_window: float) -> None:
+        stale_keys: list[str] = []
+        for k, bucket in self._buckets.items():
+            win = self._bucket_windows.get(k, default_window)
+            cutoff = now - win
+            while bucket and bucket[0] <= cutoff:
+                bucket.popleft()
+            if not bucket:
+                stale_keys.append(k)
+        for k in stale_keys:
+            self._buckets.pop(k, None)
+            self._bucket_windows.pop(k, None)
 
     def check(self, key: str, *, limit: int, window_seconds: float) -> bool:
         """Check whether a caller key is within its sliding-window rate limit.
@@ -677,13 +706,101 @@ class SlidingWindowRateLimiter:
         Returns:
             `True` if allowed (and records the hit); `False` if rate-limited.
         """
-        now = time.monotonic()
-        cutoff = now - window_seconds
+        return self.check_many([(key, limit)], window_seconds=window_seconds).allowed
+
+    def check_many(
+        self, checks: list[tuple[str, int]], *, window_seconds: float
+    ) -> RateLimitResult:
+        """Atomically check multiple `(bucket_key, limit)` pairs and record hits only if all pass."""
+        if not checks:
+            return RateLimitResult(
+                allowed=True,
+                limit=0,
+                remaining=0,
+                reset_after=0,
+                retry_after=0,
+                scope="",
+            )
+
         with self._lock:
-            bucket = self._buckets.setdefault(key, deque())
-            while bucket and bucket[0] <= cutoff:
-                bucket.popleft()
-            if len(bucket) >= limit:
-                return False
-            bucket.append(now)
-            return True
+            now = self._clock()
+            self._calls += 1
+            if self._calls % 256 == 0:
+                self._prune_stale_locked(now, window_seconds)
+
+            cutoff = now - window_seconds
+            for bucket_key, limit in checks:
+                bucket = self._buckets.get(bucket_key)
+                if bucket is not None:
+                    while bucket and bucket[0] <= cutoff:
+                        bucket.popleft()
+                    if not bucket:
+                        self._buckets.pop(bucket_key, None)
+                        self._bucket_windows.pop(bucket_key, None)
+                        bucket = None
+                count = len(bucket) if bucket is not None else 0
+                if count >= limit:
+                    oldest = bucket[0] if bucket else now
+                    wait_s = max(1, math.ceil(oldest + window_seconds - now))
+                    return RateLimitResult(
+                        allowed=False,
+                        limit=limit,
+                        remaining=0,
+                        reset_after=wait_s,
+                        retry_after=wait_s,
+                        scope=bucket_key,
+                    )
+
+            for bucket_key, _limit in checks:
+                bucket = self._buckets.setdefault(bucket_key, deque())
+                self._bucket_windows[bucket_key] = window_seconds
+                bucket.append(now)
+
+            tightest_result: RateLimitResult | None = None
+            for bucket_key, limit in checks:
+                bucket = self._buckets[bucket_key]
+                rem = max(0, limit - len(bucket))
+                reset_s = max(1, math.ceil(bucket[0] + window_seconds - now))
+                candidate = RateLimitResult(
+                    allowed=True,
+                    limit=limit,
+                    remaining=rem,
+                    reset_after=reset_s,
+                    retry_after=0,
+                    scope=bucket_key,
+                )
+                if tightest_result is None or candidate.remaining < tightest_result.remaining:
+                    tightest_result = candidate
+
+            assert tightest_result is not None
+            return tightest_result
+
+    def peek(self, key: str, *, limit: int, window_seconds: float) -> RateLimitResult:
+        """Inspect current sliding-window usage for a key without recording a hit."""
+        with self._lock:
+            now = self._clock()
+            cutoff = now - window_seconds
+            bucket = self._buckets.get(key)
+            if bucket is not None:
+                while bucket and bucket[0] <= cutoff:
+                    bucket.popleft()
+                if not bucket:
+                    self._buckets.pop(key, None)
+                    self._bucket_windows.pop(key, None)
+                    bucket = None
+            count = len(bucket) if bucket is not None else 0
+            remaining = max(0, limit - count)
+            reset_after = (
+                max(1, math.ceil(bucket[0] + window_seconds - now))
+                if bucket
+                else max(1, math.ceil(window_seconds))
+            )
+            allowed = count < limit
+            return RateLimitResult(
+                allowed=allowed,
+                limit=limit,
+                remaining=remaining,
+                reset_after=reset_after,
+                retry_after=0 if allowed else reset_after,
+                scope=key,
+            )

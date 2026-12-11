@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 import json
@@ -12,7 +13,7 @@ import time
 from typing import Any, Callable, Literal
 import uuid
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, status
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
@@ -23,6 +24,7 @@ from gateway.auth import (
     AuthService,
     AuthenticatedUser,
     EmailSender,
+    RateLimitResult,
     ResendEmailSender,
     SlidingWindowRateLimiter,
     SupabaseAuthService,
@@ -91,6 +93,44 @@ class HealthResponse(BaseModel):
 
     status: Literal["ok"]
     providers: dict[str, ProviderHealth]
+
+
+class AsyncConcurrencyLimiter:
+    """Bounded async concurrency limiter with dynamic limit updates."""
+
+    def __init__(self, limit: int) -> None:
+        self._lock = asyncio.Lock()
+        self._limit = max(1, int(limit))
+        self._in_flight = 0
+
+    @property
+    def limit(self) -> int:
+        return self._limit
+
+    @property
+    def in_flight(self) -> int:
+        return self._in_flight
+
+    def set_limit(self, limit: int) -> None:
+        self._limit = max(1, int(limit))
+
+    async def try_acquire(self) -> bool:
+        async with self._lock:
+            if self._in_flight >= self._limit:
+                return False
+            self._in_flight += 1
+            return True
+
+    async def release(self) -> None:
+        async with self._lock:
+            if self._in_flight > 0:
+                self._in_flight -= 1
+
+    def snapshot(self) -> dict[str, int]:
+        return {
+            "in_flight": self._in_flight,
+            "max_concurrent": self._limit,
+        }
 
 
 def _aggregate_usage(
@@ -397,6 +437,18 @@ def create_app(
         ],
     )
     auth_rate_limiter = SlidingWindowRateLimiter()
+    completion_rate_limiter = SlidingWindowRateLimiter(clock=clock or time.monotonic)
+    concurrency_limiter = AsyncConcurrencyLimiter(resolved_settings.max_concurrent_requests)
+    rate_limit_state: dict[str, Any] = {
+        "enabled": resolved_settings.rate_limits_enabled,
+        "global_rpm": resolved_settings.global_rate_limit_per_min,
+        "per_user_rpm": resolved_settings.per_user_rate_limit_per_min,
+        "max_concurrent": resolved_settings.max_concurrent_requests,
+        "updated_at": None,
+    }
+    application.state.completion_rate_limiter = completion_rate_limiter
+    application.state.concurrency_limiter = concurrency_limiter
+    application.state.rate_limit_config = rate_limit_state
 
     def _client_ip(request: Request) -> str:
         forwarded = request.headers.get("X-Forwarded-For", "").split(",")[0].strip()
@@ -1033,6 +1085,7 @@ def create_app(
     @application.post("/v1/chat/completions", response_model=ChatCompletionResponse)
     async def chat_completions(
         request: ChatCompletionRequest,
+        http_response: Response,
         api_key: dict[str, Any] = Depends(authenticate_api_key),
     ) -> ChatCompletionResponse:
         if request.stream:
@@ -1041,86 +1094,154 @@ def create_app(
                 detail="Streaming (stream=true) is not supported in v1.",
             )
 
-        try:
-            resolved_store.touch_api_key_last_used(
-                str(api_key["id"]),
-                datetime.now(timezone.utc).isoformat(),
+        user_id = str(api_key["user_id"])
+        api_key_id = str(api_key["id"])
+
+        rl_result: RateLimitResult | None = None
+        if rate_limit_state["enabled"]:
+            rl_result = completion_rate_limiter.check_many(
+                [
+                    (f"user:{user_id}", int(rate_limit_state["per_user_rpm"])),
+                    ("global", int(rate_limit_state["global_rpm"])),
+                ],
+                window_seconds=60.0,
             )
-        except Exception as exc:
-            logger.warning(
-                "Failed to update api_key last_used_at: %s",
-                redact_text(str(exc), resolved_settings),
+            if not rl_result.allowed:
+                debug_store.record_error(
+                    method="POST",
+                    path="/v1/chat/completions",
+                    status_code=429,
+                    error_type="RateLimitExceeded",
+                    message=f"Rate limit exceeded for scope {rl_result.scope}",
+                    provider=request.provider or "",
+                    model=request.model or "",
+                )
+                try:
+                    await asyncio.to_thread(
+                        resolved_store.log_usage,
+                        user_id=user_id,
+                        api_key_id=api_key_id,
+                        provider=request.provider or "gateway",
+                        model=request.model or "rate-limited",
+                        prompt_tokens=0,
+                        completion_tokens=0,
+                        total_tokens=0,
+                        status_code=429,
+                    )
+                except Exception as exc:
+                    logger.warning(
+                        "Failed to log rate-limited usage: %s",
+                        redact_text(str(exc), resolved_settings),
+                    )
+                raise HTTPException(
+                    status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                    detail="Rate limit exceeded. Please retry later.",
+                    headers={
+                        "X-RateLimit-Limit": str(rl_result.limit),
+                        "X-RateLimit-Remaining": "0",
+                        "X-RateLimit-Reset": str(rl_result.reset_after),
+                        "Retry-After": str(rl_result.retry_after),
+                    },
+                )
+
+        acquired = await concurrency_limiter.try_acquire()
+        if not acquired:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Gateway concurrency capacity reached. Please retry shortly.",
+                headers={"Retry-After": "1"},
             )
 
         try:
-            response = await router.complete(request)
-        except AllKeysExhaustedError as exc:
-            debug_store.record_error(
-                method="POST",
-                path="/v1/chat/completions",
-                status_code=503,
-                error_type=type(exc).__name__,
-                message=str(exc),
-                exc=exc,
-                provider=request.provider or "",
-                model=request.model or "",
-            )
-            raise HTTPException(
-                status_code=503,
-                detail=str(exc),
-                headers={"Retry-After": str(resolved_settings.key_cooldown_seconds)},
-            ) from exc
-        except UpstreamProviderError as exc:
-            redacted = redact_text(str(exc), resolved_settings)
-            debug_store.record_error(
-                method="POST",
-                path="/v1/chat/completions",
-                status_code=502,
-                error_type=type(exc).__name__,
-                message=redacted,
-                exc=exc,
-                provider=request.provider or "",
-                model=request.model or "",
-            )
-            raise HTTPException(
-                status_code=502,
-                detail=redacted,
-            ) from exc
-        except Exception as exc:
-            redacted = redact_text(str(exc), resolved_settings)
-            debug_store.record_error(
-                method="POST",
-                path="/v1/chat/completions",
-                status_code=502,
-                error_type=type(exc).__name__,
-                message=redacted,
-                exc=exc,
-                provider=request.provider or "",
-                model=request.model or "",
-            )
-            raise HTTPException(
-                status_code=502,
-                detail=redacted,
-            ) from exc
+            try:
+                await asyncio.to_thread(
+                    resolved_store.touch_api_key_last_used,
+                    api_key_id,
+                    datetime.now(timezone.utc).isoformat(),
+                )
+            except Exception as exc:
+                logger.warning(
+                    "Failed to update api_key last_used_at: %s",
+                    redact_text(str(exc), resolved_settings),
+                )
 
-        try:
-            resolved_store.log_usage(
-                user_id=str(api_key["user_id"]),
-                api_key_id=str(api_key["id"]),
-                provider=response.provider,
-                model=response.model,
-                prompt_tokens=response.usage.prompt_tokens,
-                completion_tokens=response.usage.completion_tokens,
-                total_tokens=response.usage.total_tokens,
-                status_code=200,
-            )
-        except Exception as exc:
-            logger.warning(
-                "Failed to log usage: %s",
-                redact_text(str(exc), resolved_settings),
-            )
+            try:
+                response = await router.complete(request)
+            except AllKeysExhaustedError as exc:
+                debug_store.record_error(
+                    method="POST",
+                    path="/v1/chat/completions",
+                    status_code=503,
+                    error_type=type(exc).__name__,
+                    message=str(exc),
+                    exc=exc,
+                    provider=request.provider or "",
+                    model=request.model or "",
+                )
+                raise HTTPException(
+                    status_code=503,
+                    detail=str(exc),
+                    headers={"Retry-After": str(resolved_settings.key_cooldown_seconds)},
+                ) from exc
+            except UpstreamProviderError as exc:
+                redacted = redact_text(str(exc), resolved_settings)
+                debug_store.record_error(
+                    method="POST",
+                    path="/v1/chat/completions",
+                    status_code=502,
+                    error_type=type(exc).__name__,
+                    message=redacted,
+                    exc=exc,
+                    provider=request.provider or "",
+                    model=request.model or "",
+                )
+                raise HTTPException(
+                    status_code=502,
+                    detail=redacted,
+                ) from exc
+            except Exception as exc:
+                redacted = redact_text(str(exc), resolved_settings)
+                debug_store.record_error(
+                    method="POST",
+                    path="/v1/chat/completions",
+                    status_code=502,
+                    error_type=type(exc).__name__,
+                    message=redacted,
+                    exc=exc,
+                    provider=request.provider or "",
+                    model=request.model or "",
+                )
+                raise HTTPException(
+                    status_code=502,
+                    detail=redacted,
+                ) from exc
 
-        return response
+            try:
+                await asyncio.to_thread(
+                    resolved_store.log_usage,
+                    user_id=user_id,
+                    api_key_id=api_key_id,
+                    provider=response.provider,
+                    model=response.model,
+                    prompt_tokens=response.usage.prompt_tokens,
+                    completion_tokens=response.usage.completion_tokens,
+                    total_tokens=response.usage.total_tokens,
+                    status_code=200,
+                )
+            except Exception as exc:
+                logger.warning(
+                    "Failed to log usage: %s",
+                    redact_text(str(exc), resolved_settings),
+                )
+
+            if rl_result is not None:
+                http_response.headers["X-RateLimit-Limit"] = str(rl_result.limit)
+                http_response.headers["X-RateLimit-Remaining"] = str(rl_result.remaining)
+                http_response.headers["X-RateLimit-Reset"] = str(rl_result.reset_after)
+
+            return response
+        finally:
+            await concurrency_limiter.release()
 
     return application
 

@@ -177,6 +177,11 @@ class Settings(BaseSettings):
     invite_ttl_hours: int = Field(default=48, ge=1)
     reset_ttl_minutes: int = Field(default=60, ge=5)
 
+    global_rate_limit_per_min: int = Field(default=120, ge=1)
+    per_user_rate_limit_per_min: int = Field(default=60, ge=1)
+    max_concurrent_requests: int = Field(default=50, ge=1)
+    rate_limits_enabled: bool = True
+
     @classmethod
     def settings_customise_sources(
         cls,
