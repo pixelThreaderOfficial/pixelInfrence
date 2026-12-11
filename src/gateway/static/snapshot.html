@@ -548,54 +548,7 @@
 
       setInterval(function () {
         if (autoToggle.checked) {
-          function renderSnapshotSkeleton() {
-        GatewayUI.renderTableSkeleton(byModelTbody, ["72px", "160px", "48px", "56px", "68px", "64px", "40px"], 3);
-        GatewayUI.renderTableSkeleton(historyTbody, ["68px", "80px", "150px", "48px", "64px", "56px", "48px"], 3);
-
-        const connSkeletons = [0, 1, 2].map(() => {
-          const card = document.createElement("div");
-          card.className = "health-card";
-          const top = document.createElement("div");
-          top.style.display = "flex";
-          top.style.justifyContent = "space-between";
-          top.style.marginBottom = "10px";
-          top.append(GatewayUI.createSkeleton("sk-md"), GatewayUI.createSkeleton("sk-pill"));
-          card.append(top, GatewayUI.createSkeleton("sk-sm"));
-          return card;
-        });
-        connectionsGrid.replaceChildren(...connSkeletons);
-
-        const cacheStats = ["Uptime", "Buffered Logs", "Cached Errors"].map((label) => {
-          const box = document.createElement("div");
-          box.className = "stat-card";
-          const lbl = document.createElement("div");
-          lbl.className = "stat-label";
-          lbl.textContent = label;
-          const val = document.createElement("div");
-          val.className = "stat-value";
-          val.appendChild(GatewayUI.createSkeleton("sk-num"));
-          box.append(lbl, val);
-          return box;
-        });
-        cacheSummaryRow.replaceChildren(...cacheStats);
-
-        const poolSkeletons = [0, 1, 2].map(() => {
-          const card = document.createElement("div");
-          card.className = "health-card";
-          const title = document.createElement("div");
-          title.style.marginBottom = "12px";
-          title.appendChild(GatewayUI.createSkeleton("sk-sm"));
-          const row = document.createElement("div");
-          row.className = "health-stat";
-          row.append(GatewayUI.createSkeleton("sk-xs"), GatewayUI.createSkeleton("sk-pill"));
-          card.append(title, row);
-          return card;
-        });
-        keyPoolGrid.replaceChildren(...poolSkeletons);
-      }
-
-      renderSnapshotSkeleton();
-      loadSnapshot();
+          loadSnapshot();
         }
       }, 5000);
 

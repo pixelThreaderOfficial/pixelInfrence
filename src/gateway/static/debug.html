@@ -275,25 +275,7 @@
             chip.textContent = entry.request_id;
             chip.addEventListener("click", () => {
               searchInput.value = entry.request_id;
-              function renderDebugSkeleton() {
-        const slotSkeletons = [0, 1, 2].map(() => {
-          const card = document.createElement("div");
-          card.className = "health-card";
-          const title = document.createElement("div");
-          title.style.marginBottom = "12px";
-          title.appendChild(GatewayUI.createSkeleton("sk-sm"));
-          const row = document.createElement("div");
-          row.className = "health-stat";
-          row.append(GatewayUI.createSkeleton("sk-xs"), GatewayUI.createSkeleton("sk-pill"));
-          card.append(title, row);
-          return card;
-        });
-        slotsGrid.replaceChildren(...slotSkeletons);
-        GatewayUI.renderTableSkeleton(logsTbody, ["68px", "56px", "110px", "96px", "240px"], 4);
-      }
-
-      renderDebugSkeleton();
-      refreshAll();
+              refreshAll();
             });
             tdReq.appendChild(chip);
           } else {
@@ -379,25 +361,7 @@
       refreshAll();
       setInterval(() => {
         if (autoToggle.checked) {
-          function renderDebugSkeleton() {
-        const slotSkeletons = [0, 1, 2].map(() => {
-          const card = document.createElement("div");
-          card.className = "health-card";
-          const title = document.createElement("div");
-          title.style.marginBottom = "12px";
-          title.appendChild(GatewayUI.createSkeleton("sk-sm"));
-          const row = document.createElement("div");
-          row.className = "health-stat";
-          row.append(GatewayUI.createSkeleton("sk-xs"), GatewayUI.createSkeleton("sk-pill"));
-          card.append(title, row);
-          return card;
-        });
-        slotsGrid.replaceChildren(...slotSkeletons);
-        GatewayUI.renderTableSkeleton(logsTbody, ["68px", "56px", "110px", "96px", "240px"], 4);
-      }
-
-      renderDebugSkeleton();
-      refreshAll();
+          refreshAll();
         }
       }, 3000);
     })();
