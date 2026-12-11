@@ -4,18 +4,19 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Documentation — LLM Inference Gateway</title>
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%235e6ad2' stroke-width='2'%3E%3Cpath d='M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5'/%3E%3C/svg%3E">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%234f46e5' stroke-width='2'%3E%3Cpath d='M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5'/%3E%3C/svg%3E">
+  <script>(function(){try{document.documentElement.setAttribute("data-theme",localStorage.getItem("gw_theme")==="dark"?"dark":"light");}catch(_e){document.documentElement.setAttribute("data-theme","light");}})();</script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/styles.css">
+  <link rel="stylesheet" href="/static/styles.css?v=4">
 </head>
 <body>
   <header class="app-header">
     <div class="app-header-inner">
       <div class="header-brand">
         <div class="brand-mark" aria-hidden="true">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
             <path d="M12 2L2 7l10 5 10-5-10-5z"/>
             <path d="M2 17l10 5 10-5"/>
             <path d="M2 12l10 5 10-5"/>
@@ -37,6 +38,7 @@
           <span>Quick jump</span>
           <span class="kbd">⌘K</span>
         </button>
+        <button id="theme-toggle-btn" type="button" class="theme-toggle-btn" aria-label="Toggle theme"></button>
         <button id="signout-btn" type="button" class="btn btn-secondary btn-sm">Sign Out</button>
       </div>
     </div>
@@ -60,11 +62,6 @@
       </aside>
 
       <main id="docs-main" class="docs-main"></main>
-
-      <aside class="docs-toc" aria-label="On this page">
-        <div class="docs-toc-title">On this page</div>
-        <div id="docs-toc-list" class="docs-toc-list"></div>
-      </aside>
     </div>
   </div>
 
@@ -82,11 +79,12 @@
     </div>
   </div>
 
-  <script src="/static/app.js"></script>
+  <script src="/static/app.js?v=4"></script>
   <script>
     (function () {
       "use strict";
 
+      window.GatewayUI.initTheme(document.getElementById("theme-toggle-btn"));
       const session = window.GatewayUI.requireAuth();
       if (!session) {
         return;
@@ -100,7 +98,6 @@
       const navListEl = document.getElementById("docs-nav-list");
       const providersStatusEl = document.getElementById("docs-providers-status");
       const mainEl = document.getElementById("docs-main");
-      const tocListEl = document.getElementById("docs-toc-list");
       const signoutBtn = document.getElementById("signout-btn");
 
       const cmdkOpenBtn = document.getElementById("cmdk-open-btn");
@@ -116,8 +113,8 @@
       };
 
       const NAV_GROUPS = [
-        { label: "Foundations", ids: ["overview", "authentication", "api-keys"] },
-        { label: "Core API", ids: ["completions", "providers-routing"] },
+        { label: "Get Started", ids: ["overview", "authentication", "api-keys"] },
+        { label: "API Reference", ids: ["completions", "providers-routing"] },
         { label: "Operations", ids: ["operations", "deployment"] },
       ];
 
@@ -126,29 +123,18 @@
       let filteredMatches = [];
       let customBaseUrl = "";
       let customApiKey = "";
-      let tocObserver = null;
       let cmdkItems = [];
       let cmdkIndex = 0;
 
       function fuzzyScore(query, candidate) {
         const q = String(query || "").trim().toLowerCase();
         const text = String(candidate || "").toLowerCase();
-        if (!q) {
-          return 1;
-        }
-        if (!text) {
-          return 0;
-        }
-        if (text === q) {
-          return 1200;
-        }
-        if (text.startsWith(q)) {
-          return 950 - Math.min(text.length - q.length, 200);
-        }
+        if (!q) return 1;
+        if (!text) return 0;
+        if (text === q) return 1200;
+        if (text.startsWith(q)) return 950 - Math.min(text.length - q.length, 200);
         const subIdx = text.indexOf(q);
-        if (subIdx !== -1) {
-          return 750 - Math.min(subIdx, 300);
-        }
+        if (subIdx !== -1) return 750 - Math.min(subIdx, 300);
         let qi = 0;
         let score = 0;
         let consecutive = 0;
@@ -170,16 +156,12 @@
             qi += 1;
           }
         }
-        if (qi < q.length) {
-          return 0;
-        }
+        if (qi < q.length) return 0;
         return Math.max(1, score - Math.min(text.length, 150) * 0.1);
       }
 
       function scoreSection(query, section) {
-        if (!query) {
-          return 1;
-        }
+        if (!query) return 1;
         let best = Math.max(
           fuzzyScore(query, section.title),
           fuzzyScore(query, section.summary),
@@ -215,20 +197,13 @@
 
       function createEl(tag, className, text) {
         const el = document.createElement(tag);
-        if (className) {
-          el.className = className;
-        }
-        if (text !== undefined && text !== null) {
-          el.textContent = String(text);
-        }
+        if (className) el.className = className;
+        if (text !== undefined && text !== null) el.textContent = String(text);
         return el;
       }
 
       function slugify(text) {
-        return String(text || "")
-          .toLowerCase()
-          .replace(/[^a-z0-9]+/g, "-")
-          .replace(/^-|-$/g, "");
+        return String(text || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
       }
 
       function personalizeCode(code) {
@@ -243,6 +218,15 @@
           out = out.split("gw_your_personal_api_key").join(key);
         }
         return out;
+      }
+
+      function safeHighlight(code, langKey) {
+        if (window.GatewayUI && typeof window.GatewayUI.highlightCode === "function") {
+          return window.GatewayUI.highlightCode(code, langKey, { lineNumbers: true });
+        }
+        const frag = document.createDocumentFragment();
+        frag.appendChild(document.createTextNode(code));
+        return frag;
       }
 
       function buildTable(columns, rows) {
@@ -302,9 +286,8 @@
 
       function buildCodeTabs(examples) {
         const keys = Object.keys(examples || {});
-        if (!keys.length) {
-          return null;
-        }
+        if (!keys.length) return null;
+
         const wrap = createEl("div", "code-block-wrap");
         const header = createEl("div", "code-header");
         const tabs = createEl("div", "code-tabs");
@@ -314,16 +297,11 @@
         header.appendChild(copyBtn);
 
         const pre = createEl("pre", "code-pre");
-        pre.dataset.codeLang = keys[0];
         let activeKey = keys[0];
 
         function renderCode() {
-          pre.dataset.codeLang = activeKey;
           const rendered = personalizeCode(examples[activeKey] || "");
-          pre.dataset.rawCode = rendered;
-          pre.replaceChildren(
-            window.GatewayUI.highlightCode(rendered, activeKey, { lineNumbers: true })
-          );
+          pre.replaceChildren(safeHighlight(rendered, activeKey));
         }
 
         keys.forEach(function (key) {
@@ -361,12 +339,8 @@
       }
 
       function selectSection(sectionId, anchorId, updateHash) {
-        if (!docsPayload || !docsPayload.sections.length) {
-          return;
-        }
-        const exists = docsPayload.sections.some(function (s) {
-          return s.id === sectionId;
-        });
+        if (!docsPayload || !docsPayload.sections.length) return;
+        const exists = docsPayload.sections.some(function (s) { return s.id === sectionId; });
         activeSectionId = exists ? sectionId : docsPayload.sections[0].id;
         if (updateHash !== false) {
           window.history.replaceState(null, "", "#" + activeSectionId);
@@ -402,33 +376,21 @@
         const query = searchInput.value.trim();
         const sections = (docsPayload && docsPayload.sections) || [];
         filteredMatches = sections
-          .map(function (section) {
-            return { section: section, score: scoreSection(query, section) };
-          })
-          .filter(function (item) {
-            return item.score > 0;
-          });
+          .map(function (section) { return { section: section, score: scoreSection(query, section) }; })
+          .filter(function (item) { return item.score > 0; });
 
         if (query) {
-          filteredMatches.sort(function (a, b) {
-            return b.score - a.score;
-          });
+          filteredMatches.sort(function (a, b) { return b.score - a.score; });
         }
 
-        searchCountEl.textContent =
-          filteredMatches.length + (filteredMatches.length === 1 ? " page" : " pages");
+        searchCountEl.textContent = filteredMatches.length + (filteredMatches.length === 1 ? " page" : " pages");
 
         navListEl.replaceChildren();
         const matchMap = {};
-        filteredMatches.forEach(function (item) {
-          matchMap[item.section.id] = item.section;
-        });
+        filteredMatches.forEach(function (item) { matchMap[item.section.id] = item.section; });
 
         function appendNavBtn(s) {
-          const btn = createEl(
-            "button",
-            "docs-nav-link" + (s.id === activeSectionId ? " active" : "")
-          );
+          const btn = createEl("button", "docs-nav-link" + (s.id === activeSectionId ? " active" : ""));
           btn.type = "button";
           btn.appendChild(createEl("span", "", s.title));
           const epCount = (s.endpoints || []).length;
@@ -442,54 +404,69 @@
         }
 
         if (query) {
-          filteredMatches.forEach(function (item) {
-            appendNavBtn(item.section);
-          });
+          filteredMatches.forEach(function (item) { appendNavBtn(item.section); });
         } else {
           NAV_GROUPS.forEach(function (group) {
             const visible = group.ids.filter(function (id) { return Boolean(matchMap[id]); });
-            if (!visible.length) {
-              return;
-            }
+            if (!visible.length) return;
             navListEl.appendChild(createEl("div", "docs-nav-group-label", group.label));
-            visible.forEach(function (id) {
-              appendNavBtn(matchMap[id]);
-            });
+            visible.forEach(function (id) { appendNavBtn(matchMap[id]); });
           });
         }
       }
 
-      function setupTocScrollSpy(tocLinks) {
-        if (tocObserver) {
-          tocObserver.disconnect();
-        }
-        if (!("IntersectionObserver" in window) || !tocLinks.length) {
-          return;
-        }
-        tocObserver = new IntersectionObserver(
-          function (entries) {
-            entries.forEach(function (entry) {
-              if (entry.isIntersecting) {
-                const targetId = entry.target.id;
-                tocLinks.forEach(function (item) {
-                  item.link.classList.toggle("active", item.id === targetId);
-                });
-              }
-            });
-          },
-          { rootMargin: "-90px 0px -65% 0px", threshold: 0.05 }
-        );
-        tocLinks.forEach(function (item) {
-          const el = document.getElementById(item.id);
-          if (el) {
-            tocObserver.observe(el);
+      function renderOverviewHero(section) {
+        const hero = createEl("section", "docs-hero");
+
+        const left = createEl("div");
+        left.appendChild(createEl("h2", "", "Everything you need to route LLM completions"));
+        left.appendChild(createEl("p", "", section.summary));
+
+        const cta = createEl("div", "docs-hero-cta");
+        const startBtn = createEl("button", "btn btn-primary", "Explore Chat Completions");
+        startBtn.type = "button";
+        startBtn.addEventListener("click", function () {
+          selectSection("completions", null, true);
+        });
+        cta.appendChild(startBtn);
+
+        const copyBaseBtn = createEl("button", "btn btn-secondary", "Copy Base URL");
+        copyBaseBtn.type = "button";
+        copyBaseBtn.addEventListener("click", function () {
+          const base = customBaseUrl.trim() || (docsPayload && docsPayload.base_url) || window.location.origin;
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(base).then(function () {
+              copyBaseBtn.textContent = "Copied Base URL";
+              window.setTimeout(function () { copyBaseBtn.textContent = "Copy Base URL"; }, 1600);
+            }).catch(function () {});
           }
         });
+        cta.appendChild(copyBaseBtn);
+        left.appendChild(cta);
+
+        const right = createEl("div", "docs-hero-panel");
+        const providers = (docsPayload && docsPayload.providers) || [];
+        providers.forEach(function (p) {
+          const row = createEl("div", "docs-hero-stat");
+          const nameWrap = createEl("span", "docs-provider-name");
+          nameWrap.appendChild(createEl("span", p.active_keys > 0 ? "status-dot" : "status-dot warn"));
+          nameWrap.appendChild(document.createTextNode(p.name || p.id));
+          row.appendChild(nameWrap);
+          row.appendChild(createEl("span", "badge badge-success", p.active_keys + " keys ready"));
+          right.appendChild(row);
+        });
+        const baseStat = createEl("div", "docs-hero-stat");
+        baseStat.appendChild(createEl("span", "muted", "Base URL"));
+        baseStat.appendChild(createEl("code", "", (docsPayload && docsPayload.base_url) || window.location.origin));
+        right.appendChild(baseStat);
+
+        hero.appendChild(left);
+        hero.appendChild(right);
+        return hero;
       }
 
       function renderActivePage() {
         mainEl.replaceChildren();
-        tocListEl.replaceChildren();
 
         const sections = (docsPayload && docsPayload.sections) || [];
         if (searchInput.value.trim() && filteredMatches.length === 0) {
@@ -511,19 +488,13 @@
           return;
         }
 
-        const currentIndex = sections.findIndex(function (s) {
-          return s.id === activeSectionId;
-        });
+        const currentIndex = sections.findIndex(function (s) { return s.id === activeSectionId; });
         const section = sections[currentIndex >= 0 ? currentIndex : 0];
-        if (!section) {
-          return;
-        }
+        if (!section) return;
 
         mainEl.style.animation = "none";
         void mainEl.offsetWidth;
         mainEl.style.animation = "";
-
-        const tocItems = [];
 
         const breadcrumb = createEl("div", "docs-breadcrumb");
         breadcrumb.appendChild(createEl("span", "", "Docs"));
@@ -531,12 +502,16 @@
         breadcrumb.appendChild(createEl("span", "", section.title));
         mainEl.appendChild(breadcrumb);
 
-        const header = createEl("div", "docs-page-header");
-        header.appendChild(createEl("h2", "", section.title));
-        header.appendChild(createEl("p", "", section.summary));
-        mainEl.appendChild(header);
+        if (section.id === "overview") {
+          mainEl.appendChild(renderOverviewHero(section));
+        } else {
+          const header = createEl("div", "docs-page-header");
+          header.appendChild(createEl("h2", "", section.title));
+          header.appendChild(createEl("p", "", section.summary));
+          mainEl.appendChild(header);
+        }
 
-        // Live Snippet Personalizer Bar
+        // Snippet Personalizer Bar
         const personalizer = createEl("div", "docs-personalizer");
         const baseField = createEl("div", "docs-personalizer-field");
         const baseLbl = createEl("label", "", "Base URL (live in snippets)");
@@ -569,9 +544,7 @@
           customApiKey = keyInput.value;
           mainEl.querySelectorAll(".code-block-wrap").forEach(function (wrap) {
             const activeTab = wrap.querySelector(".code-tab-btn.active");
-            if (activeTab) {
-              activeTab.click();
-            }
+            if (activeTab) activeTab.click();
           });
         }
         baseInput.addEventListener("input", refreshSnippets);
@@ -584,43 +557,37 @@
           mainEl.appendChild(box);
         });
 
-        (section.tables || []).forEach(function (tbl) {
-          const anchorId = "tbl-" + slugify(tbl.title);
-          tocItems.push({ id: anchorId, label: tbl.title });
+        const hasSectionExamples = Boolean(section.examples && Object.keys(section.examples).length);
+        const targetContainer = hasSectionExamples ? createEl("div", "stripe-endpoint-specs") : mainEl;
 
+        (section.tables || []).forEach(function (tbl) {
           const card = createEl("section", "docs-card");
-          card.id = anchorId;
+          card.id = "tbl-" + slugify(tbl.title);
           const h3 = createEl("h3", "", tbl.title);
           h3.style.marginBottom = "12px";
           card.appendChild(h3);
           card.appendChild(buildTable(tbl.columns, tbl.rows));
-          mainEl.appendChild(card);
+          targetContainer.appendChild(card);
         });
 
         (section.endpoints || []).forEach(function (ep) {
           const anchorId = "ep-" + slugify(ep.method + "-" + ep.path);
-          tocItems.push({ id: anchorId, label: ep.method + " " + ep.path });
-
           const card = createEl("article", "docs-card");
           card.id = anchorId;
 
           const head = createEl("div", "docs-endpoint-head");
           const titleGroup = createEl("div", "docs-endpoint-title");
-          const methodLower = String(ep.method || "GET").toLowerCase();
-          titleGroup.appendChild(createEl("span", "method-badge method-" + methodLower, ep.method));
+          titleGroup.appendChild(createEl("span", "method-badge method-" + String(ep.method || "GET").toLowerCase(), ep.method));
           titleGroup.appendChild(createEl("span", "endpoint-path", ep.path));
-          if (ep.auth) {
-            titleGroup.appendChild(createEl("span", "badge badge-info", ep.auth));
-          }
+          if (ep.auth) titleGroup.appendChild(createEl("span", "badge badge-info", ep.auth));
           head.appendChild(titleGroup);
 
-          const copyPathBtn = createEl("button", "copy-code-btn", "Copy URL");
+          const copyPathBtn = createEl("button", "copy-url-btn", "Copy URL");
           copyPathBtn.type = "button";
           copyPathBtn.addEventListener("click", function () {
             const base = (customBaseUrl.trim() || (docsPayload && docsPayload.base_url) || "").replace(/\/+$/, "");
-            const fullUrl = base + ep.path;
             if (navigator.clipboard && navigator.clipboard.writeText) {
-              navigator.clipboard.writeText(fullUrl).then(function () {
+              navigator.clipboard.writeText(base + ep.path).then(function () {
                 copyPathBtn.textContent = "Copied";
                 copyPathBtn.classList.add("copied");
                 window.setTimeout(function () {
@@ -649,42 +616,26 @@
             const eTitle = createEl("h3", "", "Error responses");
             eTitle.style.margin = "18px 0 8px";
             card.appendChild(eTitle);
-            card.appendChild(
-              buildTable(
-                ["Status", "Meaning"],
-                ep.errors.map(function (er) {
-                  return [String(er.status), er.meaning];
-                })
-              )
-            );
+            card.appendChild(buildTable(["Status", "Meaning"], ep.errors.map(function (er) {
+              return [String(er.status), er.meaning];
+            })));
           }
 
-          if (ep.examples) {
-            const codeEl = buildCodeTabs(ep.examples);
-            if (codeEl) {
-              card.appendChild(codeEl);
-            }
-          }
-
-          mainEl.appendChild(card);
+          targetContainer.appendChild(card);
         });
 
-        if (section.examples) {
+        if (hasSectionExamples) {
+          const split = createEl("div", "stripe-endpoint-block");
+          split.style.paddingTop = "0";
+          split.style.borderBottom = "none";
+          const codeCol = createEl("div", "stripe-endpoint-code");
           const codeEl = buildCodeTabs(section.examples);
-          if (codeEl) {
-            const anchorId = "examples-" + section.id;
-            tocItems.push({ id: anchorId, label: "Code examples" });
-            const card = createEl("section", "docs-card");
-            card.id = anchorId;
-            const h3 = createEl("h3", "", "Code examples");
-            h3.style.marginBottom = "4px";
-            card.appendChild(h3);
-            card.appendChild(codeEl);
-            mainEl.appendChild(card);
-          }
+          if (codeEl) codeCol.appendChild(codeEl);
+          split.appendChild(targetContainer);
+          split.appendChild(codeCol);
+          mainEl.appendChild(split);
         }
 
-        // Previous / Next page navigation
         const pager = createEl("div", "docs-pager");
         const prevSection = currentIndex > 0 ? sections[currentIndex - 1] : null;
         const nextSection = currentIndex < sections.length - 1 ? sections[currentIndex + 1] : null;
@@ -694,9 +645,7 @@
           prevBtn.type = "button";
           prevBtn.appendChild(createEl("span", "docs-pager-label", "Previous"));
           prevBtn.appendChild(createEl("span", "docs-pager-title", prevSection.title));
-          prevBtn.addEventListener("click", function () {
-            selectSection(prevSection.id, null, true);
-          });
+          prevBtn.addEventListener("click", function () { selectSection(prevSection.id, null, true); });
           pager.appendChild(prevBtn);
         } else {
           pager.appendChild(createEl("div"));
@@ -707,46 +656,23 @@
           nextBtn.type = "button";
           nextBtn.appendChild(createEl("span", "docs-pager-label", "Next"));
           nextBtn.appendChild(createEl("span", "docs-pager-title", nextSection.title));
-          nextBtn.addEventListener("click", function () {
-            selectSection(nextSection.id, null, true);
-          });
+          nextBtn.addEventListener("click", function () { selectSection(nextSection.id, null, true); });
           pager.appendChild(nextBtn);
         } else {
           pager.appendChild(createEl("div"));
         }
         mainEl.appendChild(pager);
-
-        const tocPairs = [];
-        tocItems.forEach(function (item, idx) {
-          const link = createEl("a", "docs-toc-link" + (idx === 0 ? " active" : ""), item.label);
-          link.href = "#" + item.id;
-          link.addEventListener("click", function (ev) {
-            ev.preventDefault();
-            const target = document.getElementById(item.id);
-            if (target) {
-              target.scrollIntoView({ behavior: "smooth", block: "start" });
-            }
-          });
-          tocListEl.appendChild(link);
-          tocPairs.push({ id: item.id, link: link });
-        });
-        setupTocScrollSpy(tocPairs);
       }
 
       // Command Palette (⌘K)
       function openCmdk() {
-        if (!docsPayload) {
-          return;
-        }
+        if (!docsPayload) return;
         cmdkBackdrop.classList.remove("hidden");
         cmdkInput.value = "";
         renderCmdk();
         cmdkInput.focus();
       }
-
-      function closeCmdk() {
-        cmdkBackdrop.classList.add("hidden");
-      }
+      function closeCmdk() { cmdkBackdrop.classList.add("hidden"); }
 
       function renderCmdk() {
         const q = cmdkInput.value.trim();
@@ -754,19 +680,10 @@
         (docsPayload.sections || []).forEach(function (s) {
           const sScore = scoreSection(q, s);
           if (sScore > 0) {
-            candidates.push({
-              title: s.title,
-              meta: "Page",
-              sectionId: s.id,
-              anchorId: null,
-              score: sScore + 40,
-            });
+            candidates.push({ title: s.title, meta: "Page", sectionId: s.id, anchorId: null, score: sScore + 40 });
           }
           (s.endpoints || []).forEach(function (ep) {
-            const epScore = Math.max(
-              fuzzyScore(q, ep.method + " " + ep.path),
-              fuzzyScore(q, ep.summary)
-            );
+            const epScore = Math.max(fuzzyScore(q, ep.method + " " + ep.path), fuzzyScore(q, ep.summary));
             if (epScore > 0) {
               candidates.push({
                 title: ep.method + " " + ep.path,
@@ -779,9 +696,7 @@
           });
         });
 
-        candidates.sort(function (a, b) {
-          return b.score - a.score;
-        });
+        candidates.sort(function (a, b) { return b.score - a.score; });
         cmdkItems = candidates.slice(0, 12);
         cmdkIndex = 0;
 
@@ -808,11 +723,7 @@
       }
 
       cmdkOpenBtn.addEventListener("click", openCmdk);
-      cmdkBackdrop.addEventListener("click", function (ev) {
-        if (ev.target === cmdkBackdrop) {
-          closeCmdk();
-        }
-      });
+      cmdkBackdrop.addEventListener("click", function (ev) { if (ev.target === cmdkBackdrop) closeCmdk(); });
       cmdkInput.addEventListener("input", renderCmdk);
       cmdkInput.addEventListener("keydown", function (ev) {
         if (ev.key === "Escape") {
@@ -820,15 +731,11 @@
         } else if (ev.key === "ArrowDown" && cmdkItems.length) {
           ev.preventDefault();
           cmdkIndex = (cmdkIndex + 1) % cmdkItems.length;
-          Array.from(cmdkResults.children).forEach(function (el, idx) {
-            el.classList.toggle("active", idx === cmdkIndex);
-          });
+          Array.from(cmdkResults.children).forEach(function (el, idx) { el.classList.toggle("active", idx === cmdkIndex); });
         } else if (ev.key === "ArrowUp" && cmdkItems.length) {
           ev.preventDefault();
           cmdkIndex = (cmdkIndex - 1 + cmdkItems.length) % cmdkItems.length;
-          Array.from(cmdkResults.children).forEach(function (el, idx) {
-            el.classList.toggle("active", idx === cmdkIndex);
-          });
+          Array.from(cmdkResults.children).forEach(function (el, idx) { el.classList.toggle("active", idx === cmdkIndex); });
         } else if (ev.key === "Enter" && cmdkItems[cmdkIndex]) {
           ev.preventDefault();
           const chosen = cmdkItems[cmdkIndex];
@@ -838,11 +745,7 @@
       });
 
       searchInput.addEventListener("input", function () {
-        if (searchInput.value.trim()) {
-          searchKbd.classList.add("hidden");
-        } else {
-          searchKbd.classList.remove("hidden");
-        }
+        searchKbd.classList.toggle("hidden", Boolean(searchInput.value.trim()));
         renderSidebar();
         if (filteredMatches.length > 0 && !filteredMatches.some(function (m) { return m.section.id === activeSectionId; })) {
           activeSectionId = filteredMatches[0].section.id;
@@ -866,11 +769,7 @@
       document.addEventListener("keydown", function (event) {
         if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
           event.preventDefault();
-          if (cmdkBackdrop.classList.contains("hidden")) {
-            openCmdk();
-          } else {
-            closeCmdk();
-          }
+          if (cmdkBackdrop.classList.contains("hidden")) openCmdk(); else closeCmdk();
           return;
         }
         if (

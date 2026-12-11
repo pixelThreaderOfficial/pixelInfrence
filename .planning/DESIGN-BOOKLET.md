@@ -4,66 +4,35 @@
 
 ---
 
-## 1. Visual Philosophy (Linear / Stripe / Notion Craft)
+## 1. Visual Philosophy (Dual-Theme: Crisp Light & Architectural Dark)
 
-- **Character:** `exact, architectural, calm, fast` — built for engineers who live in terminals and docs.
-- **No Gradients Everywhere:** Never wash backgrounds in purple/blue neon blobs or gradient cards. Depth comes from **4 deliberate obsidian surface steps**, **hairline borders**, and **machined top-edge specular highlights** (`inset 0 1px 0 rgba(255,255,255,0.045)`).
-- **Double-Bezel Hardware Housing:** High-focus surfaces (auth cards, command palette, code workbenches) use nested concentric radii (`outer radius = inner radius + padding`).
-
----
-
-## 2. Typography (Google Fonts)
-
-- **CSP Allowance:** `style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com;`
-- **UI & Headings:** `'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif` (weights `400`, `500`, `600`, `700`). Headings use tight negative tracking (`-0.025em`). Prose line length capped at `72ch`.
-- **Code, Endpoints, KPIs & Keycaps:** `'JetBrains Mono', ui-monospace, SFMono-Regular, monospace` (weights `400`, `500`).
-- **Numbers:** Always `font-variant-numeric: tabular-nums` on counts, tokens, latency, status codes, line numbers, and timestamps.
-
----
-
-## 3. Color System (60-30-10 Monochrome + Single Signal)
-
-| Token | Hex / Value | Role |
-|---|---|---|
-| `--bg-canvas` | `#0A0B0D` | Root viewport canvas (no pure `#000` halation, no gradient noise) |
-| `--bg-surface` | `#111216` | Primary cards, sidebars, reading containers |
-| `--bg-elevated` | `#17191F` | Table headers, hover surfaces, secondary controls |
-| `--bg-inset` | `#0C0D10` | Inputs, code block bodies, inset callout wells |
-| `--border-subtle` | `rgba(255, 255, 255, 0.065)` | Default 1px hairline dividers |
-| `--border-strong` | `rgba(255, 255, 255, 0.12)` | Interactive hover borders & active housings |
-| `--inner-highlight` | `inset 0 1px 0 rgba(255, 255, 255, 0.045)` | Specular top bevel |
-| `--text-primary` | `#F3F4F6` | Headings, active labels, KPI numbers |
-| `--text-secondary` | `#9CA3AF` | Body copy, descriptions, table cells |
-| `--text-muted` | `#6B7280` | Meta, timestamps, keycaps, line numbers |
-| `--accent` | `#5E6AD2` (hover `#707CE0`) | **Single accent (<10% pixels):** primary CTAs, active nav bar, focus rings |
-
-### Semantic Status Tokens (Toned for Dark Surfaces)
-- **Success / GET / Active:** `#34D399` (`rgba(52, 211, 153, 0.10)`)
-- **Info / POST / AAL2:** `#60A5FA` (`rgba(96, 165, 250, 0.10)`)
-- **Warning / Cooldown / 429:** `#FBBF24` (`rgba(251, 191, 36, 0.10)`)
-- **Danger / DELETE / Error:** `#F87171` (`rgba(248, 113, 113, 0.10)`)
+- **Dual Theme (`data-theme="light"` | `data-theme="dark"`):** Users can switch seamlessly between Light and Dark themes from any page header (persisted in `localStorage` under `gw_theme`, applied in `<head>` before paint to avoid FOUC).
+- **Light Theme (Inspired by Stripe Docs & Modern Product Docs):**
+  - `--bg-canvas`: `#F6F7FB` (soft cool-slate off-white, zero harsh `#FFF` glare)
+  - `--bg-surface`: `#FFFFFF` (crisp elevated cards with `1px solid rgba(17, 19, 42, 0.08)` and ultra-soft shadow `0 1px 3px rgba(17, 19, 42, 0.04)`)
+  - `--bg-elevated`: `#EEF0F7`
+  - `--bg-inset`: `#F1F3F9`
+  - `--text-primary`: `#11132A` (deep navy-ink)
+  - `--text-secondary`: `#4B506B`
+  - `--text-muted`: `#727792`
+  - `--accent`: `#181B4B` / `#4F46E5` (crisp deep indigo CTA & active states)
+- **Dark Theme (Linear / Vercel Obsidian):**
+  - `--bg-canvas`: `#0A0B0D`, `--bg-surface`: `#111216`, `--bg-elevated`: `#17191F`, `--bg-inset`: `#0C0D10`
+  - `--text-primary`: `#F3F4F6`, `--text-secondary`: `#B0B7C3`, `--text-muted`: `#8B92A1`
+  - `--accent`: `#5E6AD2`
+- **Stripe Code Workbench (Always Dark `#0F1322`):** In BOTH light and dark themes, code blocks render inside a high-contrast `#0F1322` terminal frame with `#171C30` header bar, line numbers, and syntax highlighting so code is crisp and unmistakable.
 
 ---
 
-## 4. Purposeful Motion Philosophy (Kowalski / Freiberg)
+## 2. Unified Gutter & Layout Grid (Mandatory)
 
-- **Frequency Dictates Motion:** High-velocity actions (fuzzy search typing, sidebar filtering, dropdown toggles) respond **immediately** (`0ms–120ms`). Motion never delays work.
-- **Where Motion Earns Its Place:**
-  - **Cross-Page View Transitions:** `@view-transition { navigation: auto; }` (`160ms cubic-bezier(0.22, 1, 0.36, 1)` opacity + `3px` vertical settle).
-  - **Command Palette (`⌘K`):** `130ms` `scale(0.985) translateY(-4px)` -> `scale(1) translateY(0)`.
-  - **Tactile Feedback:** Buttons press with `transform: scale(0.98)`; Copy button morphs icon + `"Copied"` state cleanly.
-- **Performance Rule:** Animate ONLY `transform` and `opacity` (plus `background-color`, `border-color`, `color`). Never `transition-all`. Always honor `prefers-reduced-motion: reduce`.
+- **Exact Gutter Alignment:** `.app-header-inner`, `.container`, and `.docs-shell` MUST share the exact same `max-width: 1360px` and `padding-inline: 24px`. The left edge of the brand mark and the right edge of `Sign Out` must align pixel-for-pixel with the page content below.
+- **Google Fonts:** `Plus Jakarta Sans` (`400, 500, 600, 700`) + `JetBrains Mono` (`400, 500`), `tabular-nums` on all numbers, codes, timestamps, and line numbers.
 
 ---
 
-## 5. Syntax-Highlighted Code Workbench (Mandatory)
+## 3. Hero Banners & Stripe-Style Multi-View Docs
 
-- Every code block renders via `GatewayUI.highlightCode(code, lang, { lineNumbers: true })` (DOM `createElement` + `textContent`, **zero `innerHTML`**):
-  - `.tok-keyword` (`#C084FC`), `.tok-string` (`#6EE7B7`), `.tok-key` (`#7DD3FC`), `.tok-number` (`#FDBA74`), `.tok-method` (`#F472B6`), `.tok-comment` (`#525866`), `.code-ln` (`#3F4451`, `user-select: none`).
-
----
-
-## 6. Unified Shell & Multi-View `/docs`
-
-- **Top Header (`56px` sticky):** Brand mark + title + segmented horizontal nav (`Dashboard`, `Snapshot`, `Debug`, `Docs`) with active bottom indicator + utility actions.
-- **Multi-View `/docs`:** 3-column workspace (`256px` categorized sidebar + `780px` reading canvas with live snippet personalizer, parameter rows, line-numbered code workbench, Prev/Next cards + `208px` right "On this page" `IntersectionObserver` scroll-spy) + `⌘K` fuzzy Command Palette.
+- **Hero Headers:** `/docs` Overview features a 2-column hero (bold display headline, summary, primary action, and live gateway integration card). Console pages (`/dashboard`, `/snapshot`, `/debug`) feature clean editorial hero strips with live status context.
+- **Stripe 2-Column API Reference (`/docs`):** Within API pages, endpoint prose & two-column parameter specs sit on the left while the syntax-highlighted code workbench (Request + Example Response) sits in a sticky right column.
+- **Cache Busting:** Always version static asset URLs (`/static/styles.css?v=4`, `/static/app.js?v=4`) and serve `/static/*` with `Cache-Control: no-cache, must-revalidate`.

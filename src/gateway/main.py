@@ -489,8 +489,10 @@ def create_app(
         started = time.perf_counter()
         try:
             response = await call_next(request)
-            duration_ms = (time.perf_counter() - started) * 1000.0
             response.headers["X-Request-ID"] = rid
+            if request.url.path.startswith("/static/"):
+                response.headers["Cache-Control"] = "no-cache, must-revalidate"
+            duration_ms = (time.perf_counter() - started) * 1000.0
             response.headers.setdefault("X-Content-Type-Options", "nosniff")
             response.headers.setdefault("X-Frame-Options", "DENY")
             response.headers.setdefault("Referrer-Policy", "no-referrer")

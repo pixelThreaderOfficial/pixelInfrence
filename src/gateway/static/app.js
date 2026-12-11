@@ -274,8 +274,83 @@
     setStatus(element, "", "info");
   }
 
+  const THEME_KEY = "gw_theme";
+
+  function getTheme() {
+    try {
+      const saved = window.localStorage.getItem(THEME_KEY);
+      if (saved === "light" || saved === "dark") {
+        return saved;
+      }
+    } catch (_err) {}
+    return "light";
+  }
+
+  function applyTheme(theme) {
+    const next = theme === "dark" ? "dark" : "light";
+    document.documentElement.setAttribute("data-theme", next);
+    try {
+      window.localStorage.setItem(THEME_KEY, next);
+    } catch (_err) {}
+    return next;
+  }
+
+  function renderThemeIcon(button, theme) {
+    if (!button) {
+      return;
+    }
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("width", "16");
+    svg.setAttribute("height", "16");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("fill", "none");
+    svg.setAttribute("stroke", "currentColor");
+    svg.setAttribute("stroke-width", "1.8");
+    svg.setAttribute("stroke-linecap", "round");
+    svg.setAttribute("stroke-linejoin", "round");
+
+    if (theme === "dark") {
+      const circle = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+      circle.setAttribute("cx", "12");
+      circle.setAttribute("cy", "12");
+      circle.setAttribute("r", "4");
+      svg.appendChild(circle);
+      ["M12 2v2", "M12 20v2", "m4.93 4.93 1.41 1.41", "m17.66 17.66 1.41 1.41", "M2 12h2", "M20 12h2", "m6.34 17.66-1.41 1.41", "m19.07 4.93-1.41 1.41"].forEach(function (d) {
+        const p = document.createElementNS("http://www.w3.org/2000/svg", "path");
+        p.setAttribute("d", d);
+        svg.appendChild(p);
+      });
+      button.title = "Switch to light theme";
+      button.setAttribute("aria-label", "Switch to light theme");
+    } else {
+      const moon = document.createElementNS("http://www.w3.org/2000/svg", "path");
+      moon.setAttribute("d", "M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z");
+      svg.appendChild(moon);
+      button.title = "Switch to dark theme";
+      button.setAttribute("aria-label", "Switch to dark theme");
+    }
+    button.replaceChildren(svg);
+  }
+
+  function initTheme(button) {
+    let current = applyTheme(getTheme());
+    renderThemeIcon(button, current);
+    if (button) {
+      button.addEventListener("click", function () {
+        current = applyTheme(current === "dark" ? "light" : "dark");
+        renderThemeIcon(button, current);
+      });
+    }
+    return current;
+  }
+
+  applyTheme(getTheme());
+
   window.GatewayUI = {
     SESSION_KEY: SESSION_KEY,
+    getTheme: getTheme,
+    applyTheme: applyTheme,
+    initTheme: initTheme,
     getSession: getSession,
     setSession: setSession,
     clearSession: clearSession,

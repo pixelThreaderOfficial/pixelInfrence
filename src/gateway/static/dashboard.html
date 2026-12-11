@@ -4,18 +4,19 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Dashboard — LLM Inference Gateway</title>
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%235e6ad2' stroke-width='2'%3E%3Cpath d='M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5'/%3E%3C/svg%3E">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%234f46e5' stroke-width='2'%3E%3Cpath d='M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5'/%3E%3C/svg%3E">
+  <script>(function(){try{document.documentElement.setAttribute("data-theme",localStorage.getItem("gw_theme")==="dark"?"dark":"light");}catch(_e){document.documentElement.setAttribute("data-theme","light");}})();</script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/styles.css">
+  <link rel="stylesheet" href="/static/styles.css?v=4">
 </head>
 <body>
   <header class="app-header">
     <div class="app-header-inner">
       <div class="header-brand">
         <div class="brand-mark" aria-hidden="true">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
             <path d="M12 2L2 7l10 5 10-5-10-5z"/>
             <path d="M2 17l10 5 10-5"/>
             <path d="M2 12l10 5 10-5"/>
@@ -31,18 +32,23 @@
         <a href="/docs" class="header-nav-link">Docs</a>
       </nav>
       <div class="header-actions">
+        <button id="theme-toggle-btn" type="button" class="theme-toggle-btn" aria-label="Toggle theme"></button>
         <button id="signout-btn" type="button" class="btn btn-secondary btn-sm">Sign Out</button>
       </div>
     </div>
   </header>
 
   <div class="container">
-    <div class="page-intro">
+    <section class="hero-banner">
       <div>
         <h1>LLM Inference Gateway</h1>
-        <p>Provider key pool health, 2FA security, and personal API keys</p>
+        <p>Manage personal API keys, verify provider key pool capacity, and rotate 2FA TOTP security factors.</p>
       </div>
-    </div>
+      <div class="hero-actions">
+        <a href="/docs" class="btn btn-primary">Read API Docs</a>
+        <a href="/snapshot" class="btn btn-secondary">View Snapshot</a>
+      </div>
+    </section>
 
     <section class="card">
       <div class="section-header">
@@ -144,11 +150,12 @@
     </section>
   </div>
 
-  <script src="/static/app.js"></script>
+  <script src="/static/app.js?v=4"></script>
   <script>
     (function () {
       "use strict";
 
+      window.GatewayUI.initTheme(document.getElementById("theme-toggle-btn"));
       if (!window.GatewayUI.requireAuth()) {
         return;
       }
@@ -196,9 +203,13 @@
         "    \"temperature\": 0.7",
         "  }'",
       ].join("\n");
-      curlSnippet.replaceChildren(
-        window.GatewayUI.highlightCode(snippetText, "curl", { lineNumbers: true })
-      );
+      if (typeof window.GatewayUI.highlightCode === "function") {
+        curlSnippet.replaceChildren(
+          window.GatewayUI.highlightCode(snippetText, "curl", { lineNumbers: true })
+        );
+      } else {
+        curlSnippet.textContent = snippetText;
+      }
 
       signoutBtn.addEventListener("click", function () {
         window.GatewayUI.clearSession();

@@ -5,12 +5,16 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Sign In — LLM Inference Gateway</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%235e6ad2' stroke-width='2'%3E%3Cpath d='M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5'/%3E%3C/svg%3E">
+  <script>(function(){try{document.documentElement.setAttribute("data-theme",localStorage.getItem("gw_theme")==="dark"?"dark":"light");}catch(_e){document.documentElement.setAttribute("data-theme","light");}})();</script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/styles.css">
+  <link rel="stylesheet" href="/static/styles.css?v=4">
 </head>
 <body>
+  <div class="auth-theme-corner">
+    <button id="theme-toggle-btn" type="button" class="theme-toggle-btn" aria-label="Toggle theme"></button>
+  </div>
   <main class="page-center">
     <div class="auth-bezel">
       <section class="auth-card">
@@ -103,10 +107,12 @@
     </div>
   </main>
 
-  <script src="/static/app.js"></script>
+  <script src="/static/app.js?v=4"></script>
   <script>
     (function () {
       "use strict";
+
+      window.GatewayUI.initTheme(document.getElementById("theme-toggle-btn"));
 
       const existing = window.GatewayUI.getSession();
       if (existing && existing.access_token && existing.aal === "aal2") {
