@@ -9,22 +9,32 @@
 <body>
   <div class="container">
     <header class="topbar">
-      <div class="topbar-title">
-        <h1>Developer Debug Console</h1>
-        <p id="debug-meta" class="muted">Authenticated via 2FA TOTP (AAL2) · Live logs &amp; error cache</p>
+      <div class="topbar-left">
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 2L2 7l10 5 10-5-10-5z"/>
+            <path d="M2 17l10 5 10-5"/>
+            <path d="M2 12l10 5 10-5"/>
+          </svg>
+        </div>
+        <div class="topbar-title">
+          <h1>Developer Debug Console</h1>
+          <p id="debug-meta" class="muted">Authenticated via 2FA TOTP (AAL2) · Live logs &amp; error cache</p>
+        </div>
       </div>
-      <div class="topbar-actions">
-        <label class="muted" style="display:flex;align-items:center;gap:6px;font-size:0.85rem;">
+      <nav class="topbar-actions" aria-label="Primary">
+        <label class="muted" style="display:flex;align-items:center;gap:6px;font-size:0.8rem;margin-right:4px;">
           <input id="auto-refresh-toggle" type="checkbox" checked style="width:auto;">
           Auto-refresh (3s)
         </label>
         <button id="refresh-all-btn" type="button" class="btn btn-secondary btn-sm">Refresh</button>
         <button id="clear-debug-btn" type="button" class="btn btn-danger btn-sm">Clear Buffers</button>
-        <a href="/dashboard" class="btn btn-secondary btn-sm">Dashboard</a>
-        <a href="/snapshot" class="btn btn-secondary btn-sm">Snapshot</a>
-        <a href="/docs" class="btn btn-secondary btn-sm">Docs</a>
+        <a href="/dashboard" class="nav-pill">Dashboard</a>
+        <a href="/snapshot" class="nav-pill">Snapshot</a>
+        <a href="/debug" class="nav-pill active">Debug</a>
+        <a href="/docs" class="nav-pill">Docs</a>
         <button id="signout-btn" type="button" class="btn btn-secondary btn-sm">Sign Out</button>
-      </div>
+      </nav>
     </header>
 
     <div id="debug-alert" class="alert hidden" role="status"></div>

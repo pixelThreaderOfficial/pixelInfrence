@@ -9,16 +9,26 @@
 <body>
   <div class="container">
     <header class="topbar">
-      <div class="topbar-title">
-        <h1>LLM Inference Gateway</h1>
-        <p>Provider key pool health, 2FA security, and personal API keys</p>
+      <div class="topbar-left">
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 2L2 7l10 5 10-5-10-5z"/>
+            <path d="M2 17l10 5 10-5"/>
+            <path d="M2 12l10 5 10-5"/>
+          </svg>
+        </div>
+        <div class="topbar-title">
+          <h1>LLM Inference Gateway</h1>
+          <p>Provider key pool health, 2FA security, and personal API keys</p>
+        </div>
       </div>
-      <div class="topbar-actions">
-        <a href="/docs" class="btn btn-secondary">Docs</a>
-        <a href="/snapshot" class="btn btn-secondary">Snapshot</a>
-        <a href="/debug" class="btn btn-secondary">Debug Console</a>
-        <button id="signout-btn" type="button" class="btn btn-secondary">Sign Out</button>
-      </div>
+      <nav class="topbar-actions" aria-label="Primary">
+        <a href="/dashboard" class="nav-pill active">Dashboard</a>
+        <a href="/snapshot" class="nav-pill">Snapshot</a>
+        <a href="/debug" class="nav-pill">Debug</a>
+        <a href="/docs" class="nav-pill">Docs</a>
+        <button id="signout-btn" type="button" class="btn btn-secondary btn-sm">Sign Out</button>
+      </nav>
     </header>
 
     <section class="card">

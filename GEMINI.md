@@ -28,7 +28,7 @@ Technology stack not yet documented. Will populate after codebase mapping or fir
 
 ## Conventions
 
-Conventions not yet established. Will populate as patterns emerge during development.
+- **UI & Design System:** All UI pages, layouts, components, code blocks, and page transitions MUST follow `.planning/DESIGN-BOOKLET.md` (layered obsidian/zinc surfaces, 4px grid, unified topbar, multi-view `/docs`, DOM-safe syntax highlighting via `GatewayUI.highlightCode`, `@view-transition`, and zero `innerHTML`).
 <!-- GSD:conventions-end -->
 
 <!-- GSD:architecture-start source:ARCHITECTURE.md -->

@@ -160,6 +160,97 @@
     return data;
   }
 
+  function appendToken(parent, cls, text) {
+    if (!text) {
+      return;
+    }
+    if (!cls) {
+      parent.appendChild(document.createTextNode(text));
+      return;
+    }
+    const span = document.createElement("span");
+    span.className = cls;
+    span.textContent = text;
+    parent.appendChild(span);
+  }
+
+  function highlightLine(lineEl, line, lang) {
+    const trimmed = line.trim();
+    if (
+      (lang === "python" && trimmed.startsWith("#")) ||
+      (lang === "curl" && trimmed.startsWith("#")) ||
+      (lang === "javascript" && trimmed.startsWith("//"))
+    ) {
+      appendToken(lineEl, "tok-comment", line);
+      return;
+    }
+
+    const tokenPattern =
+      /("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|\b(?:import|from|as|def|async|await|return|const|let|var|if|else|for|in|with|class|export|default|curl)\b|\b(?:GET|POST|PUT|DELETE|PATCH|OPTIONS)\b|\b(?:true|false|null|None|True|False|-?\d+(?:\.\d+)?)\b|(?:^|\s)(?:-[A-Za-z]|--[A-Za-z0-9-]+)|#.*$|\/\/.*$)/g;
+
+    let lastIndex = 0;
+    let match;
+    while ((match = tokenPattern.exec(line)) !== null) {
+      const idx = match.index;
+      if (idx > lastIndex) {
+        appendToken(lineEl, "", line.slice(lastIndex, idx));
+      }
+      const token = match[0];
+      if (token.startsWith("#") || token.startsWith("//")) {
+        appendToken(lineEl, "tok-comment", token);
+      } else if (
+        token.startsWith('"') ||
+        token.startsWith("'") ||
+        token.startsWith("`")
+      ) {
+        const after = line.slice(tokenPattern.lastIndex);
+        const isJsonKey = /^\s*:/.test(after);
+        appendToken(lineEl, isJsonKey ? "tok-key" : "tok-string", token);
+      } else if (/^\s*-/.test(token)) {
+        const lead = token.match(/^\s*/)[0];
+        if (lead) {
+          appendToken(lineEl, "", lead);
+        }
+        appendToken(lineEl, "tok-key", token.slice(lead.length));
+      } else if (/^(GET|POST|PUT|DELETE|PATCH|OPTIONS)$/.test(token)) {
+        appendToken(lineEl, "tok-method", token);
+      } else if (
+        /^(true|false|null|None|True|False|-?\d+(?:\.\d+)?)$/.test(token)
+      ) {
+        appendToken(lineEl, "tok-number", token);
+      } else {
+        appendToken(lineEl, "tok-keyword", token);
+      }
+      lastIndex = tokenPattern.lastIndex;
+    }
+
+    if (lastIndex < line.length) {
+      appendToken(lineEl, "", line.slice(lastIndex));
+    }
+  }
+
+  function highlightCode(code, langKey) {
+    const frag = document.createDocumentFragment();
+    const lang = String(langKey || "").toLowerCase();
+    const normalized =
+      lang.indexOf("python") !== -1
+        ? "python"
+        : lang.indexOf("javascript") !== -1 || lang.indexOf("js") !== -1
+          ? "javascript"
+          : lang.indexOf("json") !== -1
+            ? "json"
+            : "curl";
+
+    const lines = String(code || "").split("\n");
+    lines.forEach(function (line, idx) {
+      highlightLine(frag, line, normalized);
+      if (idx < lines.length - 1) {
+        frag.appendChild(document.createTextNode("\n"));
+      }
+    });
+    return frag;
+  }
+
   window.GatewayUI = {
     SESSION_KEY: SESSION_KEY,
     getSession: getSession,
@@ -170,5 +261,6 @@
     setStatus: setStatus,
     renderQrCode: renderQrCode,
     apiFetch: apiFetch,
+    highlightCode: highlightCode,
   };
 })();
