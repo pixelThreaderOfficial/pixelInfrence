@@ -145,6 +145,13 @@
   box-sizing: border-box;
 }
 
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
+}
+
 html {
   scroll-behavior: smooth;
 }
@@ -1020,6 +1027,7 @@ input::placeholder { color: var(--text-muted); }
   min-height: 34px;
   padding: 6px 10px;
   border-radius: var(--radius-md);
+  font-family: var(--font-sans);
   font-size: 0.825rem;
   font-weight: 500;
   color: var(--text-secondary);
