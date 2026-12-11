@@ -7,27 +7,526 @@
   <link rel="stylesheet" href="/static/styles.css">
 </head>
 <body>
-  <div id="docs-root" class="docs-shell"></div>
+  <div class="docs-shell">
+    <header class="docs-topbar">
+      <div>
+        <h1>API &amp; Operations Documentation</h1>
+        <p id="docs-meta">Authenticated via 2FA TOTP (AAL2) · Loading catalog</p>
+      </div>
+      <div class="topbar-actions">
+        <a href="/dashboard" class="btn btn-secondary btn-sm">Dashboard</a>
+        <a href="/snapshot" class="btn btn-secondary btn-sm">Snapshot</a>
+        <a href="/debug" class="btn btn-secondary btn-sm">Debug Console</a>
+        <button id="signout-btn" type="button" class="btn btn-secondary btn-sm">Sign Out</button>
+      </div>
+    </header>
+
+    <div id="docs-alert" class="alert hidden" role="status"></div>
+
+    <div class="docs-layout">
+      <aside class="docs-sidebar" aria-label="Documentation navigation">
+        <div class="docs-search-wrap">
+          <input id="docs-search-input" type="text" placeholder="Search" autocomplete="off" aria-label="Search documentation">
+          <span id="docs-search-kbd" class="docs-kbd" aria-hidden="true">/</span>
+        </div>
+        <div class="docs-search-meta">
+          <span id="docs-match-count">0 results</span>
+          <span>Esc to clear</span>
+        </div>
+        <nav id="docs-nav" class="docs-nav"></nav>
+        <div id="docs-provider-list" class="docs-provider-list"></div>
+      </aside>
+
+      <main id="docs-main" class="docs-main"></main>
+    </div>
+  </div>
+
   <script src="/static/app.js"></script>
   <script>
     (function () {
       "use strict";
+
       const session = GatewayUI.requireAuth();
       if (!session) {
         return;
       }
 
-      const root = document.getElementById("docs-root");
+      const CODE_LANGUAGES = [
+        { key: "curl", label: "cURL" },
+        { key: "python_httpx", label: "Python (httpx)" },
+        { key: "python_langchain", label: "Python (LangChain)" },
+        { key: "javascript_fetch", label: "JavaScript (fetch)" },
+      ];
+
+      const metaEl = document.getElementById("docs-meta");
+      const alertEl = document.getElementById("docs-alert");
+      const searchInput = document.getElementById("docs-search-input");
+      const searchKbd = document.getElementById("docs-search-kbd");
+      const matchCountEl = document.getElementById("docs-match-count");
+      const navEl = document.getElementById("docs-nav");
+      const providerListEl = document.getElementById("docs-provider-list");
+      const mainEl = document.getElementById("docs-main");
+      const signoutBtn = document.getElementById("signout-btn");
+
+      let docsPayload = null;
+      let activeSectionId = "";
+      let activeLang = "curl";
+      let observer = null;
+
+      signoutBtn.addEventListener("click", function () {
+        GatewayUI.clearSession();
+        window.location.replace("/login");
+      });
+
+      function fuzzyScore(query, candidate) {
+        const q = String(query || "").trim().toLowerCase();
+        if (!q) {
+          return 1;
+        }
+        const target = String(candidate || "").toLowerCase();
+        if (!target) {
+          return 0;
+        }
+        if (target === q) {
+          return 1000;
+        }
+        if (target.startsWith(q)) {
+          return 700 + Math.max(0, 100 - target.length);
+        }
+        const idx = target.indexOf(q);
+        if (idx !== -1) {
+          return 500 - Math.min(idx, 200);
+        }
+
+        let qi = 0;
+        let streak = 0;
+        let score = 0;
+        for (let ti = 0; ti < target.length && qi < q.length; ti++) {
+          if (target[ti] === q[qi]) {
+            streak += 1;
+            score += 10 + streak * 6;
+            qi += 1;
+          } else {
+            streak = 0;
+          }
+        }
+        return qi === q.length ? score : 0;
+      }
+
+      function sectionSearchCorpus(section) {
+        const parts = [section.id, section.title, section.summary];
+        (section.callouts || []).forEach(function (c) {
+          parts.push(c.title, c.body);
+        });
+        (section.endpoints || []).forEach(function (ep) {
+          parts.push(ep.method, ep.path, ep.auth, ep.summary);
+          (ep.parameters || []).forEach(function (p) {
+            parts.push(p.name, p.type, p.description);
+          });
+          (ep.response_fields || []).forEach(function (r) {
+            parts.push(r.name, r.type, r.description);
+          });
+        });
+        (section.tables || []).forEach(function (tbl) {
+          parts.push(tbl.title);
+          (tbl.rows || []).forEach(function (row) {
+            parts.push(row.join(" "));
+          });
+        });
+        return parts.filter(Boolean).join(" ");
+      }
+
+      function scoreSection(query, section) {
+        const q = String(query || "").trim();
+        if (!q) {
+          return 1;
+        }
+        let best = Math.max(
+          fuzzyScore(q, section.title) * 1.4,
+          fuzzyScore(q, section.summary)
+        );
+        (section.endpoints || []).forEach(function (ep) {
+          best = Math.max(
+            best,
+            fuzzyScore(q, ep.path) * 1.5,
+            fuzzyScore(q, ep.method + " " + ep.path) * 1.3,
+            fuzzyScore(q, ep.summary)
+          );
+          (ep.parameters || []).forEach(function (p) {
+            best = Math.max(best, fuzzyScore(q, p.name), fuzzyScore(q, p.description));
+          });
+        });
+        (section.tables || []).forEach(function (tbl) {
+          (tbl.rows || []).forEach(function (row) {
+            best = Math.max(best, fuzzyScore(q, row.join(" ")));
+          });
+        });
+        if (best === 0) {
+          best = fuzzyScore(q, sectionSearchCorpus(section));
+        }
+        return best;
+      }
+
+      function createTextEl(tag, className, text) {
+        const el = document.createElement(tag);
+        if (className) {
+          el.className = className;
+        }
+        if (text !== undefined && text !== null) {
+          el.textContent = String(text);
+        }
+        return el;
+      }
+
+      function renderTable(title, columns, rows) {
+        const wrap = document.createElement("div");
+        if (title) {
+          wrap.appendChild(createTextEl("div", "docs-table-title", title));
+        }
+        const tableWrap = createTextEl("div", "table-wrap");
+        const table = document.createElement("table");
+        const thead = document.createElement("thead");
+        const headRow = document.createElement("tr");
+        columns.forEach(function (col) {
+          headRow.appendChild(createTextEl("th", "", col));
+        });
+        thead.appendChild(headRow);
+        table.appendChild(thead);
+
+        const tbody = document.createElement("tbody");
+        rows.forEach(function (row) {
+          const tr = document.createElement("tr");
+          row.forEach(function (cell, idx) {
+            const td = document.createElement("td");
+            if (idx === 0) {
+              td.className = "mono";
+            }
+            td.textContent = String(cell == null ? "" : cell);
+            tr.appendChild(td);
+          });
+          tbody.appendChild(tr);
+        });
+        table.appendChild(tbody);
+        tableWrap.appendChild(table);
+        wrap.appendChild(tableWrap);
+        return wrap;
+      }
+
+      function renderCodeTabs(examples) {
+        const available = CODE_LANGUAGES.filter(function (lang) {
+          return examples && typeof examples[lang.key] === "string" && examples[lang.key].trim();
+        });
+        if (!available.length) {
+          return null;
+        }
+
+        const wrap = createTextEl("div", "code-block-wrap");
+        const tabsBar = createTextEl("div", "code-tabs");
+        const tabList = createTextEl("div", "code-tab-list");
+        const copyBtn = createTextEl("button", "copy-code-btn", "Copy");
+        copyBtn.type = "button";
+
+        const pre = createTextEl("pre", "code-panel");
+        const codeEl = document.createElement("code");
+        pre.appendChild(codeEl);
+
+        let localLang = available.some(function (l) { return l.key === activeLang; })
+          ? activeLang
+          : available[0].key;
+
+        function syncCodePanel() {
+          const buttons = tabList.querySelectorAll(".code-tab-btn");
+          buttons.forEach(function (btn) {
+            const isMatch = btn.dataset.lang === localLang;
+            btn.classList.toggle("is-active", isMatch);
+            btn.setAttribute("aria-selected", isMatch ? "true" : "false");
+          });
+          codeEl.textContent = examples[localLang] || "";
+        }
+
+        available.forEach(function (lang) {
+          const btn = createTextEl("button", "code-tab-btn", lang.label);
+          btn.type = "button";
+          btn.dataset.lang = lang.key;
+          btn.addEventListener("click", function () {
+            localLang = lang.key;
+            activeLang = lang.key;
+            syncCodePanel();
+          });
+          tabList.appendChild(btn);
+        });
+
+        copyBtn.addEventListener("click", function () {
+          const text = examples[localLang] || "";
+          if (!navigator.clipboard || !navigator.clipboard.writeText) {
+            return;
+          }
+          navigator.clipboard.writeText(text).then(function () {
+            copyBtn.textContent = "Copied";
+            window.setTimeout(function () {
+              copyBtn.textContent = "Copy";
+            }, 1500);
+          });
+        });
+
+        tabsBar.appendChild(tabList);
+        tabsBar.appendChild(copyBtn);
+        wrap.appendChild(tabsBar);
+        wrap.appendChild(pre);
+        syncCodePanel();
+        return wrap;
+      }
+
+      function renderEndpointCard(ep) {
+        const card = createTextEl("div", "docs-endpoint");
+        const head = createTextEl("div", "docs-endpoint-head");
+        const methodLower = String(ep.method || "GET").toLowerCase();
+        const methodBadge = createTextEl(
+          "span",
+          "method-badge method-" + methodLower,
+          String(ep.method || "GET").toUpperCase()
+        );
+        const pathEl = createTextEl("span", "docs-endpoint-path", ep.path);
+        const authPill = createTextEl("span", "docs-auth-pill", ep.auth || "Authenticated");
+
+        head.appendChild(methodBadge);
+        head.appendChild(pathEl);
+        head.appendChild(authPill);
+        card.appendChild(head);
+
+        if (ep.summary) {
+          card.appendChild(createTextEl("p", "muted", ep.summary));
+        }
+
+        if (ep.parameters && ep.parameters.length) {
+          const paramRows = ep.parameters.map(function (p) {
+            return [p.name, p.type, p.required || "no", p.description];
+          });
+          card.appendChild(
+            renderTable("Parameters", ["Name", "Type", "Required", "Description"], paramRows)
+          );
+        }
+
+        if (ep.response_fields && ep.response_fields.length) {
+          const respRows = ep.response_fields.map(function (r) {
+            return [r.name, r.type, r.description];
+          });
+          card.appendChild(
+            renderTable("Response Fields", ["Field", "Type", "Description"], respRows)
+          );
+        }
+
+        return card;
+      }
+
+      function setActiveNav(sectionId) {
+        activeSectionId = sectionId;
+        const links = navEl.querySelectorAll(".docs-nav-link");
+        links.forEach(function (link) {
+          link.classList.toggle("is-active", link.dataset.sectionId === sectionId);
+        });
+      }
+
+      function setupScrollSpy(sections) {
+        if (observer) {
+          observer.disconnect();
+          observer = null;
+        }
+        if (!("IntersectionObserver" in window) || !sections.length) {
+          return;
+        }
+        observer = new IntersectionObserver(
+          function (entries) {
+            entries.forEach(function (entry) {
+              if (entry.isIntersecting) {
+                setActiveNav(entry.target.id);
+              }
+            });
+          },
+          { rootMargin: "-15% 0px -70% 0px", threshold: 0.01 }
+        );
+        sections.forEach(function (sec) {
+          const el = document.getElementById(sec.id);
+          if (el) {
+            observer.observe(el);
+          }
+        });
+      }
+
+      function renderProviders(providers) {
+        const nodes = [];
+        (providers || []).forEach(function (p) {
+          const row = createTextEl("div", "docs-provider-row");
+          const left = createTextEl("span", "docs-provider-name");
+          const dotClass = p.active_keys > 0 ? "docs-status-dot is-ok" : "docs-status-dot is-warn";
+          left.appendChild(createTextEl("span", dotClass));
+          left.appendChild(createTextEl("span", "", p.name));
+          const right = createTextEl(
+            "span",
+            "muted",
+            String(p.active_keys) + " active / " + String(p.cooldown_keys) + " cd"
+          );
+          row.appendChild(left);
+          row.appendChild(right);
+          nodes.push(row);
+        });
+        providerListEl.replaceChildren.apply(providerListEl, nodes);
+      }
+
+      function renderSections(query) {
+        if (!docsPayload) {
+          return;
+        }
+        const allSections = docsPayload.sections || [];
+        const q = String(query || "").trim();
+        let filtered = allSections;
+
+        if (q) {
+          filtered = allSections
+            .map(function (sec) {
+              return { section: sec, score: scoreSection(q, sec) };
+            })
+            .filter(function (item) {
+              return item.score > 0;
+            })
+            .sort(function (a, b) {
+              return b.score - a.score;
+            })
+            .map(function (item) {
+              return item.section;
+            });
+        }
+
+        matchCountEl.textContent =
+          String(filtered.length) + (filtered.length === 1 ? " result" : " results");
+
+        const navNodes = [];
+        filtered.forEach(function (sec, idx) {
+          const link = createTextEl("a", "docs-nav-link");
+          link.href = "#" + sec.id;
+          link.dataset.sectionId = sec.id;
+          if ((!activeSectionId && idx === 0) || activeSectionId === sec.id) {
+            link.classList.add("is-active");
+          }
+          link.appendChild(createTextEl("span", "", sec.title));
+          const count = (sec.endpoints || []).length;
+          if (count > 0) {
+            link.appendChild(createTextEl("span", "docs-nav-count", String(count)));
+          }
+          link.addEventListener("click", function (ev) {
+            ev.preventDefault();
+            const target = document.getElementById(sec.id);
+            if (target) {
+              target.scrollIntoView({ behavior: "smooth", block: "start" });
+              setActiveNav(sec.id);
+            }
+          });
+          navNodes.push(link);
+        });
+        navEl.replaceChildren.apply(navEl, navNodes);
+
+        if (!filtered.length) {
+          const empty = createTextEl("div", "docs-empty");
+          empty.appendChild(
+            createTextEl("p", "", "No documentation sections match \"" + q + "\". Press Esc to clear.")
+          );
+          mainEl.replaceChildren(empty);
+          return;
+        }
+
+        const mainNodes = [];
+        filtered.forEach(function (sec) {
+          const card = createTextEl("section", "docs-card");
+          card.id = sec.id;
+
+          const head = createTextEl("div", "docs-card-head");
+          head.appendChild(createTextEl("h2", "", sec.title));
+          card.appendChild(head);
+
+          if (sec.summary) {
+            card.appendChild(createTextEl("p", "docs-card-summary", sec.summary));
+          }
+
+          (sec.callouts || []).forEach(function (c) {
+            const box = createTextEl(
+              "div",
+              "callout " + (c.kind === "warn" ? "callout-warn" : "callout-info")
+            );
+            box.appendChild(createTextEl("div", "callout-title", c.title));
+            box.appendChild(createTextEl("p", "callout-body", c.body));
+            card.appendChild(box);
+          });
+
+          (sec.endpoints || []).forEach(function (ep) {
+            card.appendChild(renderEndpointCard(ep));
+          });
+
+          (sec.tables || []).forEach(function (tbl) {
+            card.appendChild(renderTable(tbl.title, tbl.columns || [], tbl.rows || []));
+          });
+
+          const codeBlock = renderCodeTabs(sec.examples);
+          if (codeBlock) {
+            card.appendChild(codeBlock);
+          }
+
+          mainNodes.push(card);
+        });
+
+        mainEl.replaceChildren.apply(mainEl, mainNodes);
+        if (!q) {
+          setupScrollSpy(filtered);
+        }
+      }
+
+      searchInput.addEventListener("input", function () {
+        searchKbd.textContent = searchInput.value ? "Esc" : "/";
+        renderSections(searchInput.value);
+      });
+
+      searchInput.addEventListener("keydown", function (ev) {
+        if (ev.key === "Escape") {
+          searchInput.value = "";
+          searchKbd.textContent = "/";
+          renderSections("");
+          searchInput.blur();
+        } else if (ev.key === "Enter") {
+          const firstLink = navEl.querySelector(".docs-nav-link");
+          if (firstLink) {
+            firstLink.click();
+          }
+        }
+      });
+
+      document.addEventListener("keydown", function (ev) {
+        if (
+          ev.key === "/" &&
+          document.activeElement !== searchInput &&
+          !ev.metaKey &&
+          !ev.ctrlKey &&
+          !ev.altKey
+        ) {
+          ev.preventDefault();
+          searchInput.focus();
+        }
+      });
+
       GatewayUI.apiFetch("/docs/data")
         .then(function (payload) {
-          const pre = document.createElement("pre");
-          pre.textContent = JSON.stringify(payload, null, 2);
-          root.replaceChildren(pre);
+          docsPayload = payload;
+          const userEmail = (payload.user && payload.user.email) || "Authenticated user";
+          const aal = ((payload.user && payload.user.aal) || "aal2").toUpperCase();
+          metaEl.textContent =
+            "Authenticated via 2FA TOTP (" + aal + ") · " + userEmail + " · Base URL: " + payload.base_url;
+          renderProviders(payload.providers || []);
+          renderSections("");
         })
         .catch(function (err) {
-          const msg = document.createElement("p");
-          msg.textContent = err && err.message ? err.message : "Failed to load documentation.";
-          root.replaceChildren(msg);
+          GatewayUI.setStatus(
+            alertEl,
+            err && err.message ? err.message : "Failed to load documentation.",
+            "error"
+          );
         });
     })();
   </script>
