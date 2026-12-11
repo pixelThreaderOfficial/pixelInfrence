@@ -332,9 +332,21 @@ class SupabaseAuthService:
         friendly_name: str,
     ) -> dict[str, Any]:
         client = self._new_authed_client(access_token, refresh_token)
-        response = client.auth.mfa.enroll(
-            {"factor_type": "totp", "friendly_name": friendly_name}
-        )
+        try:
+            response = client.auth.mfa.enroll(
+                {"factor_type": "totp", "friendly_name": friendly_name}
+            )
+        except HTTPException:
+            raise
+        except Exception as exc:
+            logger.warning(
+                "Supabase mfa_enroll failed: %s",
+                redact_text(str(exc), self._settings),
+            )
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Unable to enroll 2FA TOTP",
+            ) from exc
         totp = getattr(response, "totp", None)
         return {
             "factor_id": str(getattr(response, "id", "")),
@@ -351,7 +363,19 @@ class SupabaseAuthService:
         factor_id: str,
     ) -> dict[str, Any]:
         client = self._new_authed_client(access_token, refresh_token)
-        response = client.auth.mfa.challenge({"factor_id": factor_id})
+        try:
+            response = client.auth.mfa.challenge({"factor_id": factor_id})
+        except HTTPException:
+            raise
+        except Exception as exc:
+            logger.warning(
+                "Supabase mfa_challenge failed: %s",
+                redact_text(str(exc), self._settings),
+            )
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Unable to create 2FA challenge",
+            ) from exc
         return {
             "challenge_id": str(getattr(response, "id", "")),
             "expires_at": getattr(response, "expires_at", None),
@@ -367,13 +391,52 @@ class SupabaseAuthService:
         code: str,
     ) -> dict[str, Any]:
         client = self._new_authed_client(access_token, refresh_token)
-        response = client.auth.mfa.verify(
-            {
-                "factor_id": factor_id,
-                "challenge_id": challenge_id,
-                "code": code,
-            }
-        )
+        try:
+            response = client.auth.mfa.verify(
+                {
+                    "factor_id": factor_id,
+                    "challenge_id": challenge_id,
+                    "code": code,
+                }
+            )
+        except HTTPException:
+            raise
+        except Exception as exc:
+            msg = str(exc)
+            if "ip addresses mismatch" in msg.lower():
+                logger.warning(
+                    "Supabase mfa_verify IP mismatch; re-challenging on same client"
+                )
+                try:
+                    fresh = client.auth.mfa.challenge({"factor_id": factor_id})
+                    fresh_id = str(getattr(fresh, "id", ""))
+                    response = client.auth.mfa.verify(
+                        {
+                            "factor_id": factor_id,
+                            "challenge_id": fresh_id,
+                            "code": code,
+                        }
+                    )
+                except HTTPException:
+                    raise
+                except Exception as retry_exc:
+                    logger.warning(
+                        "Supabase mfa_verify retry failed: %s",
+                        redact_text(str(retry_exc), self._settings),
+                    )
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail="Invalid or expired 2FA TOTP code",
+                    ) from retry_exc
+            else:
+                logger.warning(
+                    "Supabase mfa_verify failed: %s",
+                    redact_text(msg, self._settings),
+                )
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Invalid or expired 2FA TOTP code",
+                ) from exc
         return {
             "access_token": str(getattr(response, "access_token", "")),
             "refresh_token": str(getattr(response, "refresh_token", "")),

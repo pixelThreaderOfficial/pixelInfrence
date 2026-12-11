@@ -439,3 +439,63 @@ def test_protected_keys_endpoint_enforces_valid_aal2_jwt(
     res_aal2 = client.get("/keys", headers={"Authorization": f"Bearer {aal2}"})
     assert res_aal2.status_code == 200
     assert res_aal2.json() == {"keys": []}
+
+
+def test_supabase_mfa_verify_retries_on_ip_mismatch_and_handles_invalid_code(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from types import SimpleNamespace
+    from fastapi import HTTPException
+    from gateway.auth import SupabaseAuthService
+
+    settings = _make_settings(monkeypatch)
+    service = SupabaseAuthService(settings)
+
+    class _FakeMFA:
+        def __init__(self, mode: str) -> None:
+            self.mode = mode
+            self.verify_calls: list[dict[str, str]] = []
+            self.challenge_calls: list[dict[str, str]] = []
+
+        def challenge(self, payload: dict[str, str]) -> SimpleNamespace:
+            self.challenge_calls.append(payload)
+            return SimpleNamespace(id="ch_fresh_123")
+
+        def verify(self, payload: dict[str, str]) -> SimpleNamespace:
+            self.verify_calls.append(payload)
+            if self.mode == "ip_mismatch_then_ok" and len(self.verify_calls) == 1:
+                raise RuntimeError("Challenge and verify IP addresses mismatch.")
+            if self.mode == "invalid_code":
+                raise RuntimeError("Invalid TOTP code")
+            return SimpleNamespace(access_token="tok_aal2", refresh_token="ref_aal2")
+
+    # Case 1: IP mismatch triggers fresh challenge on same client and succeeds
+    fake_mfa_ok = _FakeMFA("ip_mismatch_then_ok")
+    fake_client_ok = SimpleNamespace(auth=SimpleNamespace(mfa=fake_mfa_ok))
+    monkeypatch.setattr(service, "_new_authed_client", lambda *_a, **_kw: fake_client_ok)
+
+    res = service.mfa_verify(
+        access_token="tok_aal1",
+        refresh_token="ref_1",
+        factor_id="fac_1",
+        challenge_id="ch_old",
+        code="123456",
+    )
+    assert res == {"access_token": "tok_aal2", "refresh_token": "ref_aal2", "aal": "aal2"}
+    assert fake_mfa_ok.challenge_calls == [{"factor_id": "fac_1"}]
+    assert [c["challenge_id"] for c in fake_mfa_ok.verify_calls] == ["ch_old", "ch_fresh_123"]
+
+    # Case 2: Invalid TOTP code raises 400 HTTPException instead of 500
+    fake_mfa_bad = _FakeMFA("invalid_code")
+    fake_client_bad = SimpleNamespace(auth=SimpleNamespace(mfa=fake_mfa_bad))
+    monkeypatch.setattr(service, "_new_authed_client", lambda *_a, **_kw: fake_client_bad)
+
+    with pytest.raises(HTTPException) as exc_info:
+        service.mfa_verify(
+            access_token="tok_aal1",
+            refresh_token="ref_1",
+            factor_id="fac_1",
+            challenge_id="ch_old",
+            code="000000",
+        )
+    assert exc_info.value.status_code == 400

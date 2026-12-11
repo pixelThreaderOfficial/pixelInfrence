@@ -4,9 +4,9 @@
   "milestone": "v1.1 — Milestone: Production Domain, Password Reset & `/snapshot`",
   "phases": [],
   "next": {
-    "command": "/gsd-new-milestone",
-    "label": "Start a new milestone",
-    "reason": "All phases complete — start a new milestone"
+    "command": "/gsd-progress",
+    "label": "Show progress",
+    "reason": "Unsure of state — showing progress"
   },
-  "updated_at": "2026-12-09T17:40:58.905Z"
+  "updated_at": "2026-12-11T01:22:23.623Z"
 }

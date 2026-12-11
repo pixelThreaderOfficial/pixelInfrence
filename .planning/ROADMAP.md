@@ -85,3 +85,13 @@
 3. `GET /snapshot` serves a static console page (linked from `/dashboard` and `/debug`) rendering usage tables, history, cache snapshot, and connected tools/MCPs with auto-refresh.
 
 *Roadmap updated: 2026-12-09 (v1.1 milestone added)*
+
+### Phase 8: Authenticated `/docs` Documentation Portal
+
+**Goal:** Build an AAL2-protected `/docs` documentation portal and `/docs/data` API that disables/replaces FastAPI's unauthenticated Swagger/OpenAPI routes and delivers comprehensive, searchable documentation with multi-language copyable code examples for every endpoint, provider, auth flow, and console.
+**UI hint**: yes
+**Depends on:** Phase 7
+**Plans:** 1 plan
+
+Plans:
+- [ ] 08-01-PLAN.md — Authenticated `/docs` Documentation Portal and `/docs/data` API
