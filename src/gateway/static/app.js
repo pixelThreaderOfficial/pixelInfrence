@@ -320,13 +320,13 @@
         p.setAttribute("d", d);
         svg.appendChild(p);
       });
-      button.title = "Switch to light theme";
+      button.setAttribute("data-tooltip", "Switch to light theme");
       button.setAttribute("aria-label", "Switch to light theme");
     } else {
       const moon = document.createElementNS("http://www.w3.org/2000/svg", "path");
       moon.setAttribute("d", "M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z");
       svg.appendChild(moon);
-      button.title = "Switch to dark theme";
+      button.setAttribute("data-tooltip", "Switch to dark theme");
       button.setAttribute("aria-label", "Switch to dark theme");
     }
     button.replaceChildren(svg);
@@ -397,13 +397,112 @@
     return id ? String(id) : "Unknown";
   }
 
+  function initTooltips() {
+    if (window.__gwTooltipsReady) {
+      return;
+    }
+    window.__gwTooltipsReady = true;
+
+    let tipEl = null;
+    let activeTarget = null;
+
+    function ensureTip() {
+      if (!tipEl) {
+        tipEl = document.createElement("div");
+        tipEl.className = "gw-tooltip";
+        tipEl.setAttribute("role", "tooltip");
+        document.body.appendChild(tipEl);
+      }
+      return tipEl;
+    }
+
+    function hideTip() {
+      activeTarget = null;
+      if (tipEl) {
+        tipEl.classList.remove("visible");
+      }
+    }
+
+    function showTip(target) {
+      const text = target.getAttribute("data-tooltip");
+      if (!text) {
+        return;
+      }
+      if (target.hasAttribute("data-tooltip-truncated")) {
+        const truncEl = target.querySelector(".docs-nav-text") || target;
+        if (truncEl.scrollWidth <= truncEl.clientWidth + 1) {
+          return;
+        }
+      }
+      activeTarget = target;
+      const tip = ensureTip();
+      tip.textContent = text;
+      tip.classList.remove("visible");
+
+      const rect = target.getBoundingClientRect();
+      const pos = target.getAttribute("data-tooltip-pos") || "top";
+      tip.style.left = "0px";
+      tip.style.top = "0px";
+      const tipRect = tip.getBoundingClientRect();
+
+      let left = rect.left + (rect.width - tipRect.width) / 2;
+      let top = rect.top - tipRect.height - 8;
+
+      if (pos === "right") {
+        left = rect.right + 10;
+        top = rect.top + (rect.height - tipRect.height) / 2;
+      } else if (pos === "bottom" || top < 8) {
+        top = rect.bottom + 8;
+      }
+
+      left = Math.max(8, Math.min(left, window.innerWidth - tipRect.width - 8));
+      top = Math.max(8, Math.min(top, window.innerHeight - tipRect.height - 8));
+
+      tip.style.left = Math.round(left) + "px";
+      tip.style.top = Math.round(top) + "px";
+      tip.classList.add("visible");
+    }
+
+    document.addEventListener("mouseover", function (ev) {
+      const target = ev.target && ev.target.closest ? ev.target.closest("[data-tooltip]") : null;
+      if (!target) {
+        if (activeTarget) hideTip();
+        return;
+      }
+      if (target !== activeTarget) {
+        showTip(target);
+      }
+    });
+
+    document.addEventListener("mouseout", function (ev) {
+      if (!activeTarget) return;
+      const related = ev.relatedTarget && ev.relatedTarget.closest ? ev.relatedTarget.closest("[data-tooltip]") : null;
+      if (related !== activeTarget) {
+        hideTip();
+      }
+    });
+
+    document.addEventListener("focusin", function (ev) {
+      const target = ev.target && ev.target.closest ? ev.target.closest("[data-tooltip]") : null;
+      if (target) showTip(target);
+    });
+
+    document.addEventListener("focusout", function () {
+      hideTip();
+    });
+
+    window.addEventListener("scroll", hideTip, { passive: true, capture: true });
+  }
+
   applyTheme(getTheme());
+  initTooltips();
 
   window.GatewayUI = {
     SESSION_KEY: SESSION_KEY,
     getTheme: getTheme,
     applyTheme: applyTheme,
     initTheme: initTheme,
+    initTooltips: initTooltips,
     getSession: getSession,
     setSession: setSession,
     clearSession: clearSession,

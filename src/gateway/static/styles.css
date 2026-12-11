@@ -1037,8 +1037,9 @@ input::placeholder { color: var(--text-muted); }
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  min-height: 34px;
-  padding: 6px 10px;
+  height: 36px;
+  min-height: 36px;
+  padding: 0 10px;
   border-radius: var(--radius-md);
   font-family: var(--font-sans);
   font-size: 0.825rem;
@@ -1070,7 +1071,41 @@ input::placeholder { color: var(--text-muted); }
   display: inline-flex;
   align-items: center;
   gap: 10px;
+  flex: 1;
   min-width: 0;
+  overflow: hidden;
+}
+
+.docs-nav-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gw-tooltip {
+  position: fixed;
+  z-index: 90;
+  pointer-events: none;
+  max-width: 280px;
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  background: #111322;
+  color: #f3f4f6;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  font-family: var(--font-sans);
+  font-size: 0.76rem;
+  font-weight: 500;
+  line-height: 1.35;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.24);
+  opacity: 0;
+  transform: translateY(2px);
+  transition: opacity 120ms var(--ease-out), transform 120ms var(--ease-out);
+}
+
+.gw-tooltip.visible {
+  opacity: 1;
+  transform: translateY(0);
 }
 
 .docs-nav-icon {

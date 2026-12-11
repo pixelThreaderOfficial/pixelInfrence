@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Cascadia+Code:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/styles.css?v=10">
+  <link rel="stylesheet" href="/static/styles.css?v=11">
 </head>
 <body>
   <header class="app-header">
@@ -83,7 +83,7 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=5"></script>
+  <script src="/static/app.js?v=6"></script>
   <script>
     (function () {
       "use strict";
@@ -328,7 +328,7 @@
 
       function setCopyIconOnly(btn, copied, label) {
         btn.replaceChildren(createIcon(copied ? "check" : "copy", 14));
-        btn.title = copied ? "Copied" : label;
+        btn.setAttribute("data-tooltip", copied ? "Copied" : label);
         btn.setAttribute("aria-label", copied ? "Copied" : label);
         btn.classList.toggle("copied", Boolean(copied));
       }
@@ -504,11 +504,14 @@
         function appendNavBtn(s) {
           const btn = createEl("button", "docs-nav-link" + (s.id === activeSectionId ? " active" : ""));
           btn.type = "button";
+          btn.setAttribute("data-tooltip", s.title);
+          btn.setAttribute("data-tooltip-pos", "right");
+          btn.setAttribute("data-tooltip-truncated", "true");
           const labelWrap = createEl("span", "docs-nav-label");
           const iconBox = createEl("span", "docs-nav-icon");
           iconBox.appendChild(createIcon(s.id, 16));
           labelWrap.appendChild(iconBox);
-          labelWrap.appendChild(createEl("span", "", s.title));
+          labelWrap.appendChild(createEl("span", "docs-nav-text", s.title));
           btn.appendChild(labelWrap);
 
           const epCount = (s.endpoints || []).length;
