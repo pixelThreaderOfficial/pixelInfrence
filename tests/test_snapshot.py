@@ -248,6 +248,9 @@ def test_snapshot_html_page_and_navigation_links() -> None:
     assert "Usage &amp; System Snapshot" in snap.text
     assert "GatewayUI.requireAuth()" in snap.text
     assert "/snapshot/data" in snap.text
+    assert "/snapshot/email" in snap.text
+    assert "Email current Snapshot" in snap.text
+    assert 'id="email-snapshot-btn"' in snap.text
     assert "inner" + "HTML" not in snap.text
 
     dash = client.get("/dashboard")
@@ -257,3 +260,91 @@ def test_snapshot_html_page_and_navigation_links() -> None:
     dbg = client.get("/debug")
     assert dbg.status_code == 200
     assert 'href="/snapshot"' in dbg.text
+
+
+def test_snapshot_email_sends_formatted_html_and_csv_attachments() -> None:
+    import csv
+    import io
+
+    store = InMemoryGatewayStore()
+    store.log_usage(
+        api_key_id="key-1",
+        user_id="snap-user-1",
+        provider="groq",
+        model="openai/gpt-oss-120b",
+        prompt_tokens=120,
+        completion_tokens=45,
+        total_tokens=165,
+        status_code=200,
+    )
+
+    sent_calls: list[dict[str, Any]] = []
+
+    class FakeEmailSender:
+        def send_invite(self, **kwargs: Any) -> None:
+            del kwargs
+
+        def send_password_reset(self, **kwargs: Any) -> None:
+            del kwargs
+
+        def send_snapshot_report(
+            self,
+            *,
+            to_email: str,
+            subject: str,
+            html: str,
+            attachments: list[dict[str, Any]],
+        ) -> None:
+            sent_calls.append(
+                {
+                    "to_email": to_email,
+                    "subject": subject,
+                    "html": html,
+                    "attachments": attachments,
+                }
+            )
+
+    app = create_app(
+        settings=_make_settings(),
+        store=store,
+        email_sender=FakeEmailSender(),
+    )
+    client = TestClient(app)
+
+    assert client.post("/snapshot/email").status_code == 401
+    aal1 = _make_jwt(aal="aal1")
+    assert (
+        client.post(
+            "/snapshot/email", headers={"Authorization": f"Bearer {aal1}"}
+        ).status_code
+        == 403
+    )
+
+    aal2 = _make_jwt(email="friend@example.com", aal="aal2")
+    resp = client.post(
+        "/snapshot/email", headers={"Authorization": f"Bearer {aal2}"}
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["status"] == "sent"
+    assert body["to"] == "friend@example.com"
+    assert len(body["attachments"]) == 4
+
+    assert len(sent_calls) == 1
+    call = sent_calls[0]
+    assert call["to_email"] == "friend@example.com"
+    assert "pixelInfrence Snapshot Report" in call["subject"]
+    assert "Usage &amp; System Snapshot" in call["html"]
+    assert "openai/gpt-oss-120b" in call["html"]
+    assert "gsk_super_secret_groq_snapshot" not in call["html"]
+    assert "re_super_secret_resend_snapshot" not in call["html"]
+
+    attachments = {att["filename"]: att for att in call["attachments"]}
+    assert len(attachments) == 4
+    for filename, att in attachments.items():
+        assert filename.endswith(".csv")
+        assert att["content_type"] == "text/csv"
+        csv_text = bytes(att["content"]).decode("utf-8")
+        rows = list(csv.reader(io.StringIO(csv_text)))
+        assert len(rows) >= 2
+        assert "gsk_super_secret_groq_snapshot" not in csv_text

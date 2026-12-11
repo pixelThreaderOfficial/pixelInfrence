@@ -49,6 +49,14 @@
           <input id="auto-refresh-toggle" type="checkbox" checked style="width:auto;height:auto;">
           Auto-refresh (5s)
         </label>
+        <button
+          id="email-snapshot-btn"
+          type="button"
+          class="btn btn-secondary btn-sm"
+          data-tooltip="Emails the current snapshot report and {{n:4}} CSV attachments to your signed-in email"
+        >
+          Email current Snapshot
+        </button>
         <button id="refresh-snapshot-btn" type="button" class="btn btn-primary btn-sm">Refresh</button>
       </div>
     </section>
@@ -500,12 +508,20 @@
         historyTbody.replaceChildren(...trs);
       }
 
+      const emailSnapshotBtn = document.getElementById("email-snapshot-btn");
+
       async function loadSnapshot() {
         try {
           const data = await GatewayUI.apiFetch("/snapshot/data");
-          GatewayUI.hideAlert(alertEl);
+          if (alertEl.classList.contains("alert-error")) {
+            GatewayUI.hideAlert(alertEl);
+          }
           if (data.user && data.user.email) {
             metaEl.textContent = data.user.email + " · Token usage, key-pool cache, and connected integrations";
+            emailSnapshotBtn.setAttribute(
+              "data-tooltip",
+              "Emails the current snapshot report and {{n:4}} CSV attachments to {{p:" + data.user.email + "}}"
+            );
           }
           if (data.generated_at) {
             generatedAtPill.textContent = "Updated " + GatewayUI.formatTime(data.generated_at, { timeOnly: true });
@@ -534,6 +550,31 @@
           GatewayUI.showAlert(alertEl, err.message, "error");
         }
       }
+
+      emailSnapshotBtn.addEventListener("click", async function () {
+        const originalLabel = emailSnapshotBtn.textContent;
+        emailSnapshotBtn.disabled = true;
+        emailSnapshotBtn.textContent = "Sending…";
+        try {
+          const res = await GatewayUI.apiFetch("/snapshot/email", { method: "POST" });
+          const count = Array.isArray(res.attachments) ? res.attachments.length : 4;
+          GatewayUI.showAlert(
+            alertEl,
+            "Snapshot emailed to " + res.to + " with " + count + " CSV attachments.",
+            "success"
+          );
+        } catch (err) {
+          if (err.status === 401 || err.status === 403) {
+            GatewayUI.clearSession();
+            window.location.href = "/login";
+            return;
+          }
+          GatewayUI.showAlert(alertEl, err.message || "Failed to email snapshot.", "error");
+        } finally {
+          emailSnapshotBtn.disabled = false;
+          emailSnapshotBtn.textContent = originalLabel;
+        }
+      });
 
       document
         .getElementById("refresh-snapshot-btn")

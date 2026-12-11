@@ -37,6 +37,10 @@ from gateway.auth import (
 from gateway.config import Settings, get_settings, redact_text
 from gateway.debug import DebugLogHandler, DebugLogStore, reset_request_id, set_request_id
 from gateway.docs_data import build_docs_payload
+from gateway.snapshot_email import (
+    build_snapshot_csv_attachments,
+    render_snapshot_email_html,
+)
 from gateway.providers import build_chat_model
 from gateway.router import (
     AllKeysExhaustedError,
@@ -625,10 +629,7 @@ def create_app(
             **build_docs_payload(resolved_settings, key_pool.snapshot_slots()),
         }
 
-    @application.get("/snapshot/data")
-    def snapshot_data(
-        user: AuthenticatedUser = Depends(get_current_user),
-    ) -> dict[str, Any]:
+    def _build_snapshot_payload(user: AuthenticatedUser) -> dict[str, Any]:
         usage_logs = resolved_store.list_usage_logs(limit=200)
         key_slots = key_pool.snapshot_slots()
         return {
@@ -641,6 +642,56 @@ def create_app(
                 "recent_errors": debug_store.get_errors(limit=10),
             },
             "connections": _build_connections_snapshot(resolved_settings, key_slots),
+        }
+
+    @application.get("/snapshot/data")
+    def snapshot_data(
+        user: AuthenticatedUser = Depends(get_current_user),
+    ) -> dict[str, Any]:
+        return _build_snapshot_payload(user)
+
+    @application.post("/snapshot/email")
+    def snapshot_email(
+        user: AuthenticatedUser = Depends(get_current_user),
+    ) -> dict[str, Any]:
+        recipient = (user.email or "").strip()
+        if not recipient:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Signed-in account does not have an email address.",
+            )
+        snapshot = _build_snapshot_payload(user)
+        now_utc = datetime.now(timezone.utc)
+        timestamp_slug = now_utc.strftime("%Y%m%d-%H%M%SZ")
+        attachments = build_snapshot_csv_attachments(snapshot, timestamp_slug)
+        attachment_names = [str(item["filename"]) for item in attachments]
+        html_body = render_snapshot_email_html(snapshot, attachment_names)
+        subject = (
+            f"pixelInfrence Snapshot Report — {now_utc.strftime('%Y-%m-%d %H:%M UTC')}"
+        )
+        try:
+            resolved_email.send_snapshot_report(
+                to_email=recipient,
+                subject=subject,
+                html=html_body,
+                attachments=attachments,
+            )
+        except RuntimeError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=redact_text(str(exc), resolved_settings),
+            ) from exc
+        except Exception as exc:
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail=f"Failed to send snapshot email: {redact_text(str(exc), resolved_settings)}",
+            ) from exc
+        logger.info("Snapshot report emailed to %s", recipient)
+        return {
+            "status": "sent",
+            "to": recipient,
+            "attachments": attachment_names,
+            "generated_at": snapshot["generated_at"],
         }
 
     @application.get("/debug/overview")

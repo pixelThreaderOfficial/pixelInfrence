@@ -84,6 +84,17 @@ class EmailSender(Protocol):
         """Send a password reset email containing the single-use reset link."""
         ...
 
+    def send_snapshot_report(
+        self,
+        *,
+        to_email: str,
+        subject: str,
+        html: str,
+        attachments: list[dict[str, Any]],
+    ) -> None:
+        """Send a formatted snapshot report email with CSV attachments."""
+        ...
+
 
 class ResendEmailSender:
     """Resend-backed invite email sender."""
@@ -153,6 +164,38 @@ class ResendEmailSender:
         except Exception as exc:
             logger.error(
                 "Failed to send password reset email: %s",
+                redact_text(str(exc), self._settings),
+            )
+            raise
+
+    def send_snapshot_report(
+        self,
+        *,
+        to_email: str,
+        subject: str,
+        html: str,
+        attachments: list[dict[str, Any]],
+    ) -> None:
+        api_key = self._settings.resend_api_key.get_secret_value().strip()
+        from_email = self._settings.resend_from_email.strip()
+        if not api_key or not from_email:
+            raise RuntimeError(
+                "RESEND_API_KEY and RESEND_FROM_EMAIL must be configured."
+            )
+        resend.api_key = api_key
+        try:
+            resend.Emails.send(
+                {
+                    "from": from_email,
+                    "to": [to_email],
+                    "subject": subject,
+                    "html": html,
+                    "attachments": attachments,
+                }
+            )
+        except Exception as exc:
+            logger.error(
+                "Failed to send snapshot report email: %s",
                 redact_text(str(exc), self._settings),
             )
             raise
