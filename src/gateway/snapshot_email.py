@@ -326,7 +326,6 @@ def render_snapshot_email_html(
                 <tr>
                   <td>
                     <span style="display:inline-block;padding:3px 9px;border-radius:6px;background-color:#4f46e5;color:#ffffff;font-size:11px;font-weight:700;letter-spacing:0.04em;text-transform:uppercase;">pixelInfrence</span>
-                    <span style="display:inline-block;margin-left:6px;padding:3px 8px;border-radius:6px;background-color:#1e293b;color:#cbd5e1;font-size:11px;font-weight:600;border:1px solid #334155;">AAL2</span>
                     <h1 style="margin:12px 0 4px 0;font-size:20px;font-weight:700;color:#ffffff;letter-spacing:-0.01em;">Usage &amp; System Snapshot</h1>
                     <p style="margin:0;font-size:13px;color:#94a3b8;">Generated {esc(generated_str)} · Uptime {esc(uptime_str)}</p>
                   </td>
