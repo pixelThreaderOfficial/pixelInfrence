@@ -360,3 +360,31 @@ def test_supabase_store_get_rate_limit_config_graceful_fallback_on_missing_table
     store._client = fake_client
 
     assert store.get_rate_limit_config() is None
+
+
+def test_aggregate_timeseries_buckets_logs_into_5min_windows() -> None:
+    from gateway.main import _aggregate_timeseries
+
+    now = datetime(2026, 12, 11, 12, 33, 0, tzinfo=timezone.utc)
+    logs = [
+        {"created_at": "2026-12-11T12:31:15+00:00", "status_code": 200, "total_tokens": 40},
+        {"created_at": "2026-12-11T12:30:05Z", "status_code": 429, "total_tokens": 0},
+        {"created_at": "2026-12-11T12:22:00+00:00", "status_code": 502, "total_tokens": 10},
+        # Outside 60-minute window -> ignored
+        {"created_at": "2026-12-11T11:00:00+00:00", "status_code": 200, "total_tokens": 999},
+    ]
+
+    buckets = _aggregate_timeseries(logs, now=now)
+    assert len(buckets) == 12
+    assert buckets[-1]["label"] == "12:30"
+    assert buckets[-1]["requests"] == 2
+    assert buckets[-1]["errors"] == 1
+    assert buckets[-1]["rate_limited"] == 1
+    assert buckets[-1]["tokens"] == 40
+
+    b_1220 = [b for b in buckets if b["label"] == "12:20"][0]
+    assert b_1220["requests"] == 1
+    assert b_1220["errors"] == 1
+    assert b_1220["rate_limited"] == 0
+    assert b_1220["tokens"] == 10
+    assert sum(b["tokens"] for b in buckets) == 50

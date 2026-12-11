@@ -221,6 +221,64 @@ def _aggregate_usage(
     }
 
 
+def _aggregate_timeseries(
+    logs: list[dict[str, Any]],
+    *,
+    now: datetime | None = None,
+    window_minutes: int = 60,
+    bucket_minutes: int = 5,
+) -> list[dict[str, Any]]:
+    """Aggregate usage logs into fixed UTC time buckets across the trailing window."""
+    ref_now = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    aligned_minute = (ref_now.minute // bucket_minutes) * bucket_minutes
+    latest_bucket_start = ref_now.replace(minute=aligned_minute, second=0, microsecond=0)
+    num_buckets = max(1, window_minutes // bucket_minutes)
+    earliest_bucket_start = latest_bucket_start - timedelta(
+        minutes=bucket_minutes * (num_buckets - 1)
+    )
+
+    buckets: list[dict[str, Any]] = []
+    for idx in range(num_buckets):
+        b_start = earliest_bucket_start + timedelta(minutes=bucket_minutes * idx)
+        buckets.append(
+            {
+                "bucket_start": b_start.isoformat(),
+                "label": b_start.strftime("%H:%M"),
+                "requests": 0,
+                "errors": 0,
+                "rate_limited": 0,
+                "tokens": 0,
+            }
+        )
+
+    bucket_seconds = bucket_minutes * 60
+    for row in logs:
+        raw_ts = row.get("created_at")
+        if not raw_ts:
+            continue
+        try:
+            dt = datetime.fromisoformat(str(raw_ts).replace("Z", "+00:00"))
+        except ValueError:
+            continue
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        else:
+            dt = dt.astimezone(timezone.utc)
+
+        idx = int((dt - earliest_bucket_start).total_seconds() // bucket_seconds)
+        if 0 <= idx < num_buckets:
+            bucket = buckets[idx]
+            bucket["requests"] += 1
+            status_code = int(row.get("status_code") or 0)
+            if status_code >= 400:
+                bucket["errors"] += 1
+            if status_code == 429:
+                bucket["rate_limited"] += 1
+            bucket["tokens"] += int(row.get("total_tokens") or 0)
+
+    return buckets
+
+
 def _collect_mcp_connections() -> list[dict[str, Any]]:
     """Inspect MCP_SERVERS env var and .mcp.json without exposing secrets."""
     discovered: dict[str, str] = {}
@@ -696,10 +754,34 @@ def create_app(
     def _build_snapshot_payload(user: AuthenticatedUser) -> dict[str, Any]:
         usage_logs = resolved_store.list_usage_logs(limit=200)
         key_slots = key_pool.snapshot_slots()
+        global_rpm = int(rate_limit_state["global_rpm"])
+        per_user_rpm = int(rate_limit_state["per_user_rpm"])
+        global_peek = completion_rate_limiter.peek(
+            "global", limit=global_rpm, window_seconds=60.0
+        )
+        user_peek = completion_rate_limiter.peek(
+            f"user:{user.user_id}", limit=per_user_rpm, window_seconds=60.0
+        )
+        conc_snap = concurrency_limiter.snapshot()
         return {
             "user": {"user_id": user.user_id, "email": user.email, "aal": user.aal},
             "generated_at": datetime.now(timezone.utc).isoformat(),
             "usage": _aggregate_usage(usage_logs, history_limit=50),
+            "timeseries": _aggregate_timeseries(usage_logs),
+            "rate_limits": {
+                "config": {
+                    "enabled": bool(rate_limit_state["enabled"]),
+                    "global_rpm": global_rpm,
+                    "per_user_rpm": per_user_rpm,
+                    "max_concurrent": int(rate_limit_state["max_concurrent"]),
+                    "updated_at": rate_limit_state.get("updated_at"),
+                },
+                "global_used": max(0, global_rpm - global_peek.remaining),
+                "global_remaining": global_peek.remaining,
+                "user_used": max(0, per_user_rpm - user_peek.remaining),
+                "user_remaining": user_peek.remaining,
+                "in_flight": conc_snap["in_flight"],
+            },
             "cache": {
                 "summary": debug_store.summary(),
                 "key_pool": key_slots,

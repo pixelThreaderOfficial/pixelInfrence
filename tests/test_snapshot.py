@@ -348,3 +348,86 @@ def test_snapshot_email_sends_formatted_html_and_csv_attachments() -> None:
         rows = list(csv.reader(io.StringIO(csv_text)))
         assert len(rows) >= 2
         assert "gsk_super_secret_groq_snapshot" not in csv_text
+
+
+def test_snapshot_data_includes_timeseries_and_rate_limits_utilization() -> None:
+    store = InMemoryGatewayStore()
+    raw_key = "gw_snap_ts_key_1234567890"
+    store.create_api_key(
+        user_id="snap-user-1",
+        name="TS Key",
+        key_prefix=raw_key[:10],
+        key_hash=hash_token(raw_key),
+    )
+
+    def fake_model_factory(
+        *,
+        provider: str,
+        model: str,
+        api_key: str,
+        temperature: float | None = None,
+        max_tokens: int | None = None,
+    ) -> Any:
+        del provider, model, api_key, temperature, max_tokens
+        mock_model = MagicMock()
+        mock_model.ainvoke = AsyncMock(
+            return_value=AIMessage(
+                content="ok",
+                usage_metadata={"input_tokens": 10, "output_tokens": 5, "total_tokens": 15},
+            )
+        )
+        return mock_model
+
+    app = create_app(
+        settings=_make_settings(
+            per_user_rate_limit_per_min=2,
+            global_rate_limit_per_min=10,
+            max_concurrent_requests=25,
+        ),
+        model_factory=fake_model_factory,
+        store=store,
+    )
+    client = TestClient(app)
+
+    # 2 successful requests + 1 rate-limited (429)
+    for _ in range(2):
+        assert (
+            client.post(
+                "/v1/chat/completions",
+                headers={"Authorization": f"Bearer {raw_key}"},
+                json={"messages": [{"role": "user", "content": "hi"}]},
+            ).status_code
+            == 200
+        )
+    r429 = client.post(
+        "/v1/chat/completions",
+        headers={"Authorization": f"Bearer {raw_key}"},
+        json={"messages": [{"role": "user", "content": "limit"}]},
+    )
+    assert r429.status_code == 429
+
+    aal2 = _make_jwt(user_id="snap-user-1", aal="aal2")
+    snap = client.get("/snapshot/data", headers={"Authorization": f"Bearer {aal2}"})
+    assert snap.status_code == 200
+    data = snap.json()
+
+    ts = data["timeseries"]
+    assert isinstance(ts, list)
+    assert len(ts) == 12
+    for bucket in ts:
+        assert {"bucket_start", "label", "requests", "errors", "rate_limited", "tokens"} <= set(bucket.keys())
+    assert sum(b["requests"] for b in ts) == 3
+    assert sum(b["errors"] for b in ts) == 1
+    assert sum(b["rate_limited"] for b in ts) == 1
+    assert sum(b["tokens"] for b in ts) == 30
+
+    rl = data["rate_limits"]
+    assert rl["config"]["enabled"] is True
+    assert rl["config"]["global_rpm"] == 10
+    assert rl["config"]["per_user_rpm"] == 2
+    assert rl["config"]["max_concurrent"] == 25
+    assert rl["global_used"] == 2
+    assert rl["global_remaining"] == 8
+    assert rl["user_used"] == 2
+    assert rl["user_remaining"] == 0
+    assert rl["in_flight"] == 0
