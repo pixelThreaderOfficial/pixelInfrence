@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Cascadia+Code:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/styles.css?v=11">
+  <link rel="stylesheet" href="/static/styles.css?v=12">
 </head>
 <body>
   <header class="app-header">
@@ -155,7 +155,7 @@
     </section>
   </div>
 
-  <script src="/static/app.js?v=6"></script>
+  <script src="/static/app.js?v=7"></script>
   <script>
     (function () {
       "use strict";
@@ -458,6 +458,27 @@
       refreshHealthBtn.addEventListener("click", loadHealth);
       refreshKeysBtn.addEventListener("click", loadKeys);
 
+      function renderDashboardSkeleton() {
+        const healthSkeletons = [0, 1, 2].map(function () {
+          const card = document.createElement("div");
+          card.className = "health-item";
+          const title = document.createElement("div");
+          title.className = "health-provider";
+          title.appendChild(window.GatewayUI.createSkeleton("sk-sm"));
+          const badges = document.createElement("div");
+          badges.className = "badge-row";
+          badges.append(
+            window.GatewayUI.createSkeleton("sk-pill"),
+            window.GatewayUI.createSkeleton("sk-pill")
+          );
+          card.append(title, badges);
+          return card;
+        });
+        healthGrid.replaceChildren.apply(healthGrid, healthSkeletons);
+        window.GatewayUI.renderTableSkeleton(keysTbody, ["110px", "88px", "105px", "72px", "58px", "64px"], 3);
+      }
+
+      renderDashboardSkeleton();
       loadHealth();
       loadKeys();
     })();

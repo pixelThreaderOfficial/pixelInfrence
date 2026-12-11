@@ -494,6 +494,34 @@
     window.addEventListener("scroll", hideTip, { passive: true, capture: true });
   }
 
+  function createSkeleton(className) {
+    const span = document.createElement("span");
+    span.className = "sk " + (className || "sk-md");
+    span.setAttribute("aria-hidden", "true");
+    return span;
+  }
+
+  function renderTableSkeleton(tbody, widths, rowCount) {
+    if (!tbody) return;
+    const rows = [];
+    const count = rowCount || 3;
+    for (let r = 0; r < count; r += 1) {
+      const tr = document.createElement("tr");
+      widths.forEach(function (w) {
+        const td = document.createElement("td");
+        const sk = document.createElement("span");
+        sk.className = "sk";
+        sk.style.width = w;
+        sk.style.height = "14px";
+        sk.setAttribute("aria-hidden", "true");
+        td.appendChild(sk);
+        tr.appendChild(td);
+      });
+      rows.push(tr);
+    }
+    tbody.replaceChildren.apply(tbody, rows);
+  }
+
   applyTheme(getTheme());
   initTooltips();
 
@@ -519,5 +547,7 @@
     formatTime: formatTime,
     formatDuration: formatDuration,
     formatProviderName: formatProviderName,
+    createSkeleton: createSkeleton,
+    renderTableSkeleton: renderTableSkeleton,
   };
 })();

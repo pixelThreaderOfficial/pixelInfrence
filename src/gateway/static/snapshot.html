@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Cascadia+Code:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/styles.css?v=11">
+  <link rel="stylesheet" href="/static/styles.css?v=12">
 </head>
 <body>
   <header class="app-header">
@@ -63,19 +63,19 @@
       <div id="stats-grid" class="stats-grid">
         <div class="stat-card">
           <div class="stat-label">Total Requests</div>
-          <div id="stat-requests" class="stat-value">0</div>
+          <div id="stat-requests" class="stat-value"><span class="sk sk-num" aria-hidden="true"></span></div>
         </div>
         <div class="stat-card">
           <div class="stat-label">Total Tokens</div>
-          <div id="stat-tokens" class="stat-value">0</div>
+          <div id="stat-tokens" class="stat-value"><span class="sk sk-num" aria-hidden="true"></span></div>
         </div>
         <div class="stat-card">
           <div class="stat-label">Cached Errors</div>
-          <div id="stat-errors" class="stat-value">0</div>
+          <div id="stat-errors" class="stat-value"><span class="sk sk-num" aria-hidden="true"></span></div>
         </div>
         <div class="stat-card">
           <div class="stat-label">Active Provider Keys</div>
-          <div id="stat-active-keys" class="stat-value">0</div>
+          <div id="stat-active-keys" class="stat-value"><span class="sk sk-num" aria-hidden="true"></span></div>
         </div>
       </div>
     </section>
@@ -146,7 +146,7 @@
     </section>
   </div>
 
-  <script src="/static/app.js?v=6"></script>
+  <script src="/static/app.js?v=7"></script>
   <script>
     (function () {
       GatewayUI.initTheme(document.getElementById("theme-toggle-btn"));
@@ -506,10 +506,104 @@
 
       setInterval(function () {
         if (autoToggle.checked) {
-          loadSnapshot();
+          function renderSnapshotSkeleton() {
+        GatewayUI.renderTableSkeleton(byModelTbody, ["72px", "160px", "48px", "56px", "68px", "64px", "40px"], 3);
+        GatewayUI.renderTableSkeleton(historyTbody, ["68px", "80px", "150px", "48px", "64px", "56px", "48px"], 3);
+
+        const connSkeletons = [0, 1, 2].map(() => {
+          const card = document.createElement("div");
+          card.className = "health-card";
+          const top = document.createElement("div");
+          top.style.display = "flex";
+          top.style.justifyContent = "space-between";
+          top.style.marginBottom = "10px";
+          top.append(GatewayUI.createSkeleton("sk-md"), GatewayUI.createSkeleton("sk-pill"));
+          card.append(top, GatewayUI.createSkeleton("sk-sm"));
+          return card;
+        });
+        connectionsGrid.replaceChildren(...connSkeletons);
+
+        const cacheStats = ["Uptime", "Buffered Logs", "Cached Errors"].map((label) => {
+          const box = document.createElement("div");
+          box.className = "stat-card";
+          const lbl = document.createElement("div");
+          lbl.className = "stat-label";
+          lbl.textContent = label;
+          const val = document.createElement("div");
+          val.className = "stat-value";
+          val.appendChild(GatewayUI.createSkeleton("sk-num"));
+          box.append(lbl, val);
+          return box;
+        });
+        cacheSummaryRow.replaceChildren(...cacheStats);
+
+        const poolSkeletons = [0, 1, 2].map(() => {
+          const card = document.createElement("div");
+          card.className = "health-card";
+          const title = document.createElement("div");
+          title.style.marginBottom = "12px";
+          title.appendChild(GatewayUI.createSkeleton("sk-sm"));
+          const row = document.createElement("div");
+          row.className = "health-stat";
+          row.append(GatewayUI.createSkeleton("sk-xs"), GatewayUI.createSkeleton("sk-pill"));
+          card.append(title, row);
+          return card;
+        });
+        keyPoolGrid.replaceChildren(...poolSkeletons);
+      }
+
+      renderSnapshotSkeleton();
+      loadSnapshot();
         }
       }, 5000);
 
+      function renderSnapshotSkeleton() {
+        GatewayUI.renderTableSkeleton(byModelTbody, ["72px", "160px", "48px", "56px", "68px", "64px", "40px"], 3);
+        GatewayUI.renderTableSkeleton(historyTbody, ["68px", "80px", "150px", "48px", "64px", "56px", "48px"], 3);
+
+        const connSkeletons = [0, 1, 2].map(() => {
+          const card = document.createElement("div");
+          card.className = "health-card";
+          const top = document.createElement("div");
+          top.style.display = "flex";
+          top.style.justifyContent = "space-between";
+          top.style.marginBottom = "10px";
+          top.append(GatewayUI.createSkeleton("sk-md"), GatewayUI.createSkeleton("sk-pill"));
+          card.append(top, GatewayUI.createSkeleton("sk-sm"));
+          return card;
+        });
+        connectionsGrid.replaceChildren(...connSkeletons);
+
+        const cacheStats = ["Uptime", "Buffered Logs", "Cached Errors"].map((label) => {
+          const box = document.createElement("div");
+          box.className = "stat-card";
+          const lbl = document.createElement("div");
+          lbl.className = "stat-label";
+          lbl.textContent = label;
+          const val = document.createElement("div");
+          val.className = "stat-value";
+          val.appendChild(GatewayUI.createSkeleton("sk-num"));
+          box.append(lbl, val);
+          return box;
+        });
+        cacheSummaryRow.replaceChildren(...cacheStats);
+
+        const poolSkeletons = [0, 1, 2].map(() => {
+          const card = document.createElement("div");
+          card.className = "health-card";
+          const title = document.createElement("div");
+          title.style.marginBottom = "12px";
+          title.appendChild(GatewayUI.createSkeleton("sk-sm"));
+          const row = document.createElement("div");
+          row.className = "health-stat";
+          row.append(GatewayUI.createSkeleton("sk-xs"), GatewayUI.createSkeleton("sk-pill"));
+          card.append(title, row);
+          return card;
+        });
+        keyPoolGrid.replaceChildren(...poolSkeletons);
+      }
+
+      renderSnapshotSkeleton();
       loadSnapshot();
     })();
   </script>

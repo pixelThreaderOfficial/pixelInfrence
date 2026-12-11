@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Cascadia+Code:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/styles.css?v=11">
+  <link rel="stylesheet" href="/static/styles.css?v=12">
 </head>
 <body>
   <header class="app-header">
@@ -83,7 +83,7 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=6"></script>
+  <script src="/static/app.js?v=7"></script>
   <script>
     (function () {
       "use strict";
@@ -1035,6 +1035,39 @@
         }
       }
 
+      function renderDocsSkeleton() {
+        const navSkels = [0, 1, 2, 3, 4].map(function () {
+          const row = createEl("div", "docs-nav-link");
+          row.appendChild(window.GatewayUI.createSkeleton("sk-md"));
+          return row;
+        });
+        navListEl.replaceChildren.apply(navListEl, navSkels);
+
+        const frag = document.createDocumentFragment();
+        const header = createEl("div", "docs-page-header");
+        const h = createEl("div");
+        h.style.marginBottom = "12px";
+        h.appendChild(window.GatewayUI.createSkeleton("sk-title"));
+        const p = createEl("div");
+        p.appendChild(window.GatewayUI.createSkeleton("sk-lg"));
+        header.append(h, p);
+        frag.appendChild(header);
+
+        const prose = createEl("div", "docs-prose-section");
+        ["260px", "95%", "88%", "76%"].forEach(function (w, idx) {
+          const line = createEl("div");
+          line.style.marginBottom = idx === 0 ? "14px" : "10px";
+          const sk = window.GatewayUI.createSkeleton();
+          sk.style.width = w;
+          sk.style.height = idx === 0 ? "18px" : "14px";
+          line.appendChild(sk);
+          prose.appendChild(line);
+        });
+        frag.appendChild(prose);
+        mainEl.replaceChildren(frag);
+      }
+
+      renderDocsSkeleton();
       loadDocs();
     })();
   </script>
