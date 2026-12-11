@@ -653,6 +653,29 @@ th {
   font-size: 0.76rem;
 }
 
+.th-hint {
+  border-bottom: 1px dotted var(--border-strong);
+  cursor: help;
+}
+
+.cell-inspect {
+  transition: background-color 110ms var(--ease-out), color 110ms var(--ease-out);
+}
+
+.cell-inspect:hover {
+  background: var(--accent-soft);
+  color: var(--text-primary);
+}
+
+.cell-total {
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.cell-muted {
+  color: var(--text-muted);
+}
+
 tbody tr { transition: background-color 100ms var(--ease-out); }
 tbody tr:hover { background: var(--bg-inset); }
 tbody tr:last-child td { border-bottom: none; }
