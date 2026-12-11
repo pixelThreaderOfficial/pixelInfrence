@@ -388,3 +388,25 @@ def test_aggregate_timeseries_buckets_logs_into_5min_windows() -> None:
     assert b_1220["rate_limited"] == 0
     assert b_1220["tokens"] == 10
     assert sum(b["tokens"] for b in buckets) == 50
+
+
+
+def test_dashboard_html_includes_rate_limit_config_sheet() -> None:
+    app = create_app(settings=_make_settings(), store=InMemoryGatewayStore())
+    client = TestClient(app)
+
+    resp = client.get("/dashboard")
+    assert resp.status_code == 200
+    html = resp.text
+    for hook in (
+        'id="open-config-sheet-btn"',
+        'id="rate-limit-sheet"',
+        'id="rl-enabled"',
+        'id="rl-global-rpm"',
+        'id="rl-per-user-rpm"',
+        'id="rl-max-concurrent"',
+        "/config/rate-limits",
+        "styles.css?v=17",
+    ):
+        assert hook in html
+    assert "inner" + "HTML" not in html

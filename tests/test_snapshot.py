@@ -431,3 +431,26 @@ def test_snapshot_data_includes_timeseries_and_rate_limits_utilization() -> None
     assert rl["user_used"] == 2
     assert rl["user_remaining"] == 0
     assert rl["in_flight"] == 0
+
+
+
+def test_snapshot_html_includes_requests_chart_and_rate_limit_cards() -> None:
+    app = create_app(settings=_make_settings(), store=InMemoryGatewayStore())
+    client = TestClient(app)
+
+    resp = client.get("/snapshot")
+    assert resp.status_code == 200
+    html = resp.text
+    for hook in (
+        'id="requests-chart-svg"',
+        'id="rl-global-stat"',
+        'id="rl-user-stat"',
+        'id="rl-concurrent-stat"',
+        'id="rl-mode-pill"',
+        "createElementNS",
+        "styles.css?v=17",
+    ):
+        assert hook in html
+    assert "inner" + "HTML" not in html
+    for cdn in ("chart.js", "cdn.jsdelivr.net", "unpkg.com", "d3js.org", "echarts"):
+        assert cdn not in html.lower()

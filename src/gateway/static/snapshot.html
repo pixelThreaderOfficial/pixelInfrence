@@ -93,6 +93,48 @@
 
     <section class="page-section">
       <div class="section-header">
+        <h2>Rate Limits &amp; Concurrency</h2>
+        <span id="rl-mode-pill" class="badge badge-info">Enabled</span>
+      </div>
+      <div class="stats-grid">
+        <div class="stat-card">
+          <div class="stat-label">Global RPM</div>
+          <div id="rl-global-stat" class="stat-value"><span class="sk sk-num" aria-hidden="true"></span></div>
+          <div id="rl-global-sub" class="stat-sub">— remaining</div>
+          <div class="rl-meter"><div id="rl-global-meter" class="rl-meter-fill"></div></div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Your User RPM</div>
+          <div id="rl-user-stat" class="stat-value"><span class="sk sk-num" aria-hidden="true"></span></div>
+          <div id="rl-user-sub" class="stat-sub">— remaining</div>
+          <div class="rl-meter"><div id="rl-user-meter" class="rl-meter-fill"></div></div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">In-Flight Requests</div>
+          <div id="rl-concurrent-stat" class="stat-value"><span class="sk sk-num" aria-hidden="true"></span></div>
+          <div id="rl-concurrent-sub" class="stat-sub">— slots free</div>
+          <div class="rl-meter"><div id="rl-concurrent-meter" class="rl-meter-fill"></div></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="page-section">
+      <div class="section-header">
+        <h2>Requests vs Time</h2>
+        <span id="timeseries-window-pill" class="badge badge-info">Last 60m · 5m buckets</span>
+      </div>
+      <div class="chart-surface">
+        <svg id="requests-chart-svg" class="chart-svg" viewBox="0 0 760 220" role="img" aria-label="Requests vs Time"></svg>
+        <div class="chart-legend">
+          <span class="chart-legend-item"><span class="chart-legend-swatch chart-legend-req"></span>Requests</span>
+          <span class="chart-legend-item"><span class="chart-legend-swatch chart-legend-err"></span>Errors</span>
+          <span class="chart-legend-item"><span class="chart-legend-swatch chart-legend-rl"></span>Rate Limited (429)</span>
+        </div>
+      </div>
+    </section>
+
+    <section class="page-section">
+      <div class="section-header">
         <h2>Usage by Model &amp; Provider</h2>
         <span id="model-count-pill" class="badge badge-info">0 models</span>
       </div>
@@ -161,6 +203,7 @@
   <script>
     (function () {
       GatewayUI.initTheme(document.getElementById("theme-toggle-btn"));
+      GatewayUI.initTooltips();
       const token = GatewayUI.requireAuth();
       if (!token) return;
 
@@ -171,6 +214,17 @@
       const statTokens = document.getElementById("stat-tokens");
       const statErrors = document.getElementById("stat-errors");
       const statActiveKeys = document.getElementById("stat-active-keys");
+      const rlModePill = document.getElementById("rl-mode-pill");
+      const rlGlobalStat = document.getElementById("rl-global-stat");
+      const rlGlobalSub = document.getElementById("rl-global-sub");
+      const rlGlobalMeter = document.getElementById("rl-global-meter");
+      const rlUserStat = document.getElementById("rl-user-stat");
+      const rlUserSub = document.getElementById("rl-user-sub");
+      const rlUserMeter = document.getElementById("rl-user-meter");
+      const rlConcurrentStat = document.getElementById("rl-concurrent-stat");
+      const rlConcurrentSub = document.getElementById("rl-concurrent-sub");
+      const rlConcurrentMeter = document.getElementById("rl-concurrent-meter");
+      const requestsChartSvg = document.getElementById("requests-chart-svg");
       const modelCountPill = document.getElementById("model-count-pill");
       const byModelTbody = document.getElementById("by-model-tbody");
       const connectionsCountPill = document.getElementById("connections-count-pill");
@@ -205,6 +259,215 @@
           }
         }
         statActiveKeys.textContent = formatNumber(activeCount);
+      }
+
+      function updateMeter(el, used, cap) {
+        if (!el) return;
+        const pct = cap > 0 ? Math.min(100, Math.round((used / cap) * 100)) : 0;
+        el.style.width = pct + "%";
+        el.className = "rl-meter-fill" + (pct >= 90 ? " danger" : pct >= 70 ? " warn" : "");
+      }
+
+      function renderRateLimits(rl) {
+        const cfg = (rl && rl.config) || {};
+        const enabled = Boolean(cfg.enabled);
+        const globalRpm = Number(cfg.global_rpm || 0);
+        const userRpm = Number(cfg.per_user_rpm || 0);
+        const maxConc = Number(cfg.max_concurrent || 0);
+        const globalUsed = Number((rl && rl.global_used) || 0);
+        const globalRem = Number((rl && rl.global_remaining) || 0);
+        const userUsed = Number((rl && rl.user_used) || 0);
+        const userRem = Number((rl && rl.user_remaining) || 0);
+        const inFlight = Number((rl && rl.in_flight) || 0);
+
+        rlModePill.textContent = enabled ? "Enabled" : "Disabled";
+        rlModePill.className = enabled ? "badge badge-ok" : "badge badge-warn";
+
+        rlGlobalStat.textContent = formatNumber(globalUsed) + " / " + formatNumber(globalRpm);
+        rlGlobalSub.textContent = formatNumber(globalRem) + " remaining";
+        updateMeter(rlGlobalMeter, globalUsed, globalRpm);
+
+        rlUserStat.textContent = formatNumber(userUsed) + " / " + formatNumber(userRpm);
+        rlUserSub.textContent = formatNumber(userRem) + " remaining";
+        updateMeter(rlUserMeter, userUsed, userRpm);
+
+        rlConcurrentStat.textContent = formatNumber(inFlight) + " / " + formatNumber(maxConc);
+        rlConcurrentSub.textContent = formatNumber(Math.max(0, maxConc - inFlight)) + " slots free";
+        updateMeter(rlConcurrentMeter, inFlight, maxConc);
+      }
+
+      function svgEl(tag, attrs) {
+        const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
+        if (attrs) {
+          for (const [k, v] of Object.entries(attrs)) {
+            node.setAttribute(k, String(v));
+          }
+        }
+        return node;
+      }
+
+      function renderTimeseriesChart(timeseries) {
+        const buckets = Array.isArray(timeseries) ? timeseries : [];
+        const W = 760;
+        const H = 220;
+        const padLeft = 42;
+        const padRight = 16;
+        const padTop = 16;
+        const padBottom = 28;
+        const plotW = W - padLeft - padRight;
+        const plotH = H - padTop - padBottom;
+        const nodes = [];
+
+        if (!buckets.length) {
+          const emptyText = svgEl("text", {
+            x: W / 2,
+            y: H / 2,
+            "text-anchor": "middle",
+            class: "chart-axis-label",
+          });
+          emptyText.textContent = "No time-series buckets available.";
+          nodes.push(emptyText);
+          requestsChartSvg.replaceChildren(...nodes);
+          return;
+        }
+
+        const rawMax = Math.max(
+          4,
+          ...buckets.map((b) => Number(b.requests || 0))
+        );
+        const yMax = Math.ceil(rawMax / 4) * 4;
+
+        // Horizontal gridlines & Y-axis labels
+        const steps = 4;
+        for (let i = 0; i <= steps; i += 1) {
+          const val = Math.round((yMax / steps) * i);
+          const y = padTop + plotH - (plotH * i) / steps;
+          nodes.push(
+            svgEl("line", {
+              x1: padLeft,
+              y1: y,
+              x2: W - padRight,
+              y2: y,
+              class: "chart-grid-line",
+            })
+          );
+          const lbl = svgEl("text", {
+            x: padLeft - 8,
+            y: y + 4,
+            "text-anchor": "end",
+            class: "chart-axis-label",
+          });
+          lbl.textContent = String(val);
+          nodes.push(lbl);
+        }
+
+        const slotW = plotW / buckets.length;
+        const barW = Math.max(8, Math.min(28, slotW * 0.48));
+        const subBarW = Math.max(4, Math.floor(barW * 0.42));
+
+        buckets.forEach((b, idx) => {
+          const reqs = Number(b.requests || 0);
+          const errs = Number(b.errors || 0);
+          const rlCount = Number(b.rate_limited || 0);
+          const okCount = Math.max(0, reqs - errs);
+          const label = String(b.label || "");
+
+          const slotX = padLeft + idx * slotW;
+          const centerX = slotX + slotW / 2;
+
+          const g = svgEl("g", { class: "chart-bucket" });
+          g.appendChild(
+            svgEl("rect", {
+              x: slotX + 1,
+              y: padTop,
+              width: Math.max(2, slotW - 2),
+              height: plotH,
+              rx: 4,
+              class: "chart-bucket-bg",
+            })
+          );
+
+          if (reqs > 0) {
+            const reqH = Math.max(2, (reqs / yMax) * plotH);
+            g.appendChild(
+              svgEl("rect", {
+                x: centerX - barW / 2,
+                y: padTop + plotH - reqH,
+                width: barW,
+                height: reqH,
+                rx: 3,
+                class: "chart-bar-req",
+              })
+            );
+          }
+
+          if (errs > 0) {
+            const errH = Math.max(2, (errs / yMax) * plotH);
+            g.appendChild(
+              svgEl("rect", {
+                x: centerX - barW / 2,
+                y: padTop + plotH - errH,
+                width: subBarW,
+                height: errH,
+                rx: 2,
+                class: "chart-bar-err",
+              })
+            );
+          }
+
+          if (rlCount > 0) {
+            const rlH = Math.max(2, (rlCount / yMax) * plotH);
+            g.appendChild(
+              svgEl("rect", {
+                x: centerX + barW / 2 - subBarW,
+                y: padTop + plotH - rlH,
+                width: subBarW,
+                height: rlH,
+                rx: 2,
+                class: "chart-bar-rl",
+              })
+            );
+          }
+
+          if (buckets.length <= 12 || idx % 2 === 0 || idx === buckets.length - 1) {
+            const xLbl = svgEl("text", {
+              x: centerX,
+              y: H - 8,
+              "text-anchor": "middle",
+              class: "chart-axis-label",
+            });
+            xLbl.textContent = label;
+            g.appendChild(xLbl);
+          }
+
+          const tipText =
+            "{{m:" +
+            label +
+            "}} · {{n:" +
+            reqs +
+            "}} req · {{g:" +
+            okCount +
+            "}} ok · {{e:" +
+            errs +
+            "}} err ({{n:" +
+            rlCount +
+            "}} 429)";
+          g.appendChild(
+            svgEl("rect", {
+              x: slotX,
+              y: padTop,
+              width: slotW,
+              height: plotH,
+              class: "chart-hit-target",
+              tabindex: "0",
+              "data-tooltip": tipText,
+            })
+          );
+
+          nodes.push(g);
+        });
+
+        requestsChartSvg.replaceChildren(...nodes);
       }
 
       function renderByModel(rows) {
@@ -537,6 +800,8 @@
             cache.summary || {},
             cache.key_pool || {}
           );
+          renderRateLimits(data.rate_limits || {});
+          renderTimeseriesChart(data.timeseries || []);
           renderByModel(usage.by_model || []);
           renderConnections(data.connections || []);
           renderCache(cache);
