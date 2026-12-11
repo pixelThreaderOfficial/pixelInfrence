@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Cascadia+Code:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/styles.css?v=6">
+  <link rel="stylesheet" href="/static/styles.css?v=7">
 </head>
 <body>
   <header class="app-header">
@@ -326,6 +326,13 @@
         return frag;
       }
 
+      function setCopyIconOnly(btn, copied, label) {
+        btn.replaceChildren(createIcon(copied ? "check" : "copy", 14));
+        btn.title = copied ? "Copied" : label;
+        btn.setAttribute("aria-label", copied ? "Copied" : label);
+        btn.classList.toggle("copied", Boolean(copied));
+      }
+
       function setCopyButtonContent(btn, copied, defaultText) {
         btn.replaceChildren(createIcon(copied ? "check" : "copy", 14), document.createTextNode(copied ? "Copied" : defaultText));
         btn.classList.toggle("copied", Boolean(copied));
@@ -522,22 +529,19 @@
         left.appendChild(createEl("p", "", section.summary));
 
         const cta = createEl("div", "docs-hero-cta");
-        const startBtn = createEl("button", "btn btn-primary");
+        const startBtn = createEl("button", "btn btn-primary", "Explore Chat Completions");
         startBtn.type = "button";
-        startBtn.appendChild(createIcon("completions", 15));
-        startBtn.appendChild(document.createTextNode("Explore Chat Completions"));
         startBtn.addEventListener("click", function () { selectSection("completions", null, true); });
         cta.appendChild(startBtn);
 
-        const copyBaseBtn = createEl("button", "btn btn-secondary");
+        const copyBaseBtn = createEl("button", "btn btn-secondary", "Copy Base URL");
         copyBaseBtn.type = "button";
-        setCopyButtonContent(copyBaseBtn, false, "Copy Base URL");
         copyBaseBtn.addEventListener("click", function () {
           const base = customBaseUrl.trim() || (docsPayload && docsPayload.base_url) || window.location.origin;
           if (navigator.clipboard && navigator.clipboard.writeText) {
             navigator.clipboard.writeText(base).then(function () {
-              setCopyButtonContent(copyBaseBtn, true, "Copy Base URL");
-              window.setTimeout(function () { setCopyButtonContent(copyBaseBtn, false, "Copy Base URL"); }, 1600);
+              copyBaseBtn.textContent = "Copied Base URL";
+              window.setTimeout(function () { copyBaseBtn.textContent = "Copy Base URL"; }, 1600);
             }).catch(function () {});
           }
         });
@@ -666,10 +670,8 @@
         toolbar.appendChild(countLabel);
 
         const actions = createEl("div", "docs-toolbar-actions");
-        const customBtn = createEl("button", "btn btn-secondary btn-sm");
+        const customBtn = createEl("button", "btn btn-secondary btn-sm", "Customize snippets");
         customBtn.type = "button";
-        customBtn.appendChild(createIcon("sliders", 14));
-        customBtn.appendChild(document.createTextNode("Customize snippets"));
         actions.appendChild(customBtn);
 
         if (endpoints.length > 1) {
@@ -775,14 +777,14 @@
           }
           const copyPathBtn = createEl("button", "copy-url-btn");
           copyPathBtn.type = "button";
-          setCopyButtonContent(copyPathBtn, false, "Copy URL");
+          setCopyIconOnly(copyPathBtn, false, "Copy URL");
           copyPathBtn.addEventListener("click", function (ev) {
             ev.stopPropagation();
             const base = (customBaseUrl.trim() || (docsPayload && docsPayload.base_url) || "").replace(/\/+$/, "");
             if (navigator.clipboard && navigator.clipboard.writeText) {
               navigator.clipboard.writeText(base + ep.path).then(function () {
-                setCopyButtonContent(copyPathBtn, true, "Copy URL");
-                window.setTimeout(function () { setCopyButtonContent(copyPathBtn, false, "Copy URL"); }, 1500);
+                setCopyIconOnly(copyPathBtn, true, "Copy URL");
+                window.setTimeout(function () { setCopyIconOnly(copyPathBtn, false, "Copy URL"); }, 1500);
               }).catch(function () {});
             }
           });

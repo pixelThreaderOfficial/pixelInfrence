@@ -859,18 +859,21 @@ input::placeholder { color: var(--text-muted); }
 .copy-code-btn.copied { color: #6ee7b7; border-color: rgba(52, 211, 153, 0.4); background: rgba(52, 211, 153, 0.15); }
 
 .copy-url-btn {
-  height: 26px;
-  padding: 0 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-strong);
   background: var(--bg-surface);
   color: var(--text-secondary);
-  font-family: var(--font-sans);
-  font-size: 0.74rem;
-  font-weight: 500;
   cursor: pointer;
+  transition: background-color 120ms var(--ease-out), color 120ms var(--ease-out), border-color 120ms var(--ease-out), transform 90ms var(--ease-out);
 }
 .copy-url-btn:hover { color: var(--text-primary); background: var(--bg-elevated); }
+.copy-url-btn:active { transform: scale(0.95); }
 .copy-url-btn.copied { color: var(--success-text); border-color: var(--success-border); background: var(--success-bg); }
 
 .code-pre {
