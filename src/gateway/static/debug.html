@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Cascadia+Code:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/styles.css?v=9">
+  <link rel="stylesheet" href="/static/styles.css?v=10">
 </head>
 <body>
   <header class="app-header">
@@ -56,15 +56,15 @@
 
     <div id="debug-alert" class="alert hidden" role="status"></div>
 
-    <section class="card">
+    <section class="page-section">
       <div class="section-header">
         <h2>Key Pool &amp; Runtime Overview</h2>
-        <span id="uptime-pill" class="badge badge-info">Uptime: —</span>
+        <span id="uptime-pill" class="badge badge-info">Uptime —</span>
       </div>
       <div id="slots-grid" class="health-grid"></div>
     </section>
 
-    <section class="card">
+    <section class="page-section">
       <div class="section-header">
         <h2>Cached Errors &amp; Exceptions</h2>
         <span id="error-count-pill" class="badge badge-error">0 errors</span>
@@ -72,7 +72,7 @@
       <div id="errors-list"></div>
     </section>
 
-    <section class="card">
+    <section class="page-section">
       <div class="section-header">
         <h2>Live Gateway Logs</h2>
         <span id="log-count-pill" class="badge badge-info">0 logs</span>

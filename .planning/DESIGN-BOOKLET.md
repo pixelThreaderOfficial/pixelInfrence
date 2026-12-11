@@ -23,8 +23,9 @@
 
 ---
 
-## 3. Icons, Written Docs & Smooth Minimal Motion (`/unslop`)
+## 3. Icons, Zero Box-in-Box & Smooth Minimal Motion (`/unslop`)
 
-- **Consistent Line Icons:** `16px` (`stroke-width: 1.5`) inline SVGs in fixed `16px` slots with `10px` label gaps in sidebar nav, callouts, copy/check states, and header controls. Zero emoji.
+- **Zero Box-in-Box Rule (Mandatory):** Never wrap a `.table-wrap`, `.code-block-wrap`, `.stats-grid`, `.health-grid`, or `.error-card` list inside an outer `.card` or `.docs-card`. Place `.section-header` directly on the page canvas (`<section class="page-section">` / `<section class="docs-block">`) above **one** clean surface. Only standalone interactive forms (like Create API Key, 2FA Enrollment, or Auth) sit inside a `.card`.
+- **Consistent Line Icons:** `16px` (`stroke-width: 1.5`) inline SVGs in fixed `16px` slots with `10px` label gaps in sidebar nav, callouts, and `28×28` icon-only copy buttons (`title="Copy"`). Zero emoji, zero redundant `[icon] Copy` text+icon clutter.
 - **Written Documentation First:** Every `/docs` section pairs long-form editorial prose (`guides`, `70ch` max line length, borderless section flow) with collapsible animated endpoint accordions (`grid-template-rows: 0fr -> 1fr` over `220ms cubic-bezier(0.22, 1, 0.36, 1)`) and full-width code workbenches.
-- **Cache Busting:** Always version static assets (`/static/styles.css?v=6`, `/static/app.js?v=4`) and serve `/static/*` with `Cache-Control: no-cache, must-revalidate`.
+- **Cache Busting:** Always version static assets (`/static/styles.css?v=10`, `/static/app.js?v=5`) and serve `/static/*` with `Cache-Control: no-cache, must-revalidate`.

@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Cascadia+Code:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/styles.css?v=9">
+  <link rel="stylesheet" href="/static/styles.css?v=10">
 </head>
 <body>
   <header class="app-header">
@@ -347,13 +347,23 @@
         thead.appendChild(headTr);
         table.appendChild(thead);
 
+        const firstCol = String(columns[0] || "").toLowerCase();
+        const firstColIsCode = /variable|status|provider id|field|endpoint/.test(firstCol);
+
         const tbody = createEl("tbody");
         rows.forEach(function (row) {
           const tr = createEl("tr");
           row.forEach(function (cell, idx) {
             const td = createEl("td");
-            if (idx === 0) td.appendChild(createEl("code", "", cell));
-            else td.textContent = String(cell);
+            if (idx === 0 && firstColIsCode) {
+              td.appendChild(createEl("code", "", cell));
+            } else if (idx === 0) {
+              td.style.fontWeight = "600";
+              td.style.color = "var(--text-primary)";
+              td.textContent = String(cell);
+            } else {
+              td.textContent = String(cell);
+            }
             tr.appendChild(td);
           });
           tbody.appendChild(tr);
@@ -393,7 +403,7 @@
         const tabs = createEl("div", "code-tabs");
         const copyBtn = createEl("button", "copy-code-btn");
         copyBtn.type = "button";
-        setCopyButtonContent(copyBtn, false, "Copy");
+        setCopyIconOnly(copyBtn, false, "Copy code");
         header.appendChild(tabs);
         header.appendChild(copyBtn);
 
@@ -421,8 +431,8 @@
           const text = personalizeCode(examples[activeKey] || "");
           if (navigator.clipboard && navigator.clipboard.writeText) {
             navigator.clipboard.writeText(text).then(function () {
-              setCopyButtonContent(copyBtn, true, "Copy");
-              window.setTimeout(function () { setCopyButtonContent(copyBtn, false, "Copy"); }, 1600);
+              setCopyIconOnly(copyBtn, true, "Copy code");
+              window.setTimeout(function () { setCopyIconOnly(copyBtn, false, "Copy code"); }, 1600);
             }).catch(function () {});
           }
         });
@@ -745,13 +755,11 @@
         keyInput.addEventListener("input", refreshSnippets);
 
         tables.forEach(function (tbl) {
-          const card = createEl("section", "docs-card");
-          card.id = "tbl-" + slugify(tbl.title);
-          const h3 = createEl("h3", "", tbl.title);
-          h3.style.marginBottom = "12px";
-          card.appendChild(h3);
-          card.appendChild(buildTable(tbl.columns, tbl.rows));
-          mainEl.appendChild(card);
+          const block = createEl("section", "docs-block");
+          block.id = "tbl-" + slugify(tbl.title);
+          block.appendChild(createEl("h3", "", tbl.title));
+          block.appendChild(buildTable(tbl.columns, tbl.rows));
+          mainEl.appendChild(block);
         });
 
         endpoints.forEach(function (ep, idx) {
@@ -840,13 +848,11 @@
         if (section.examples) {
           const codeEl = buildCodeTabs(section.examples);
           if (codeEl) {
-            const card = createEl("section", "docs-card");
-            card.id = "examples-" + section.id;
-            const h3 = createEl("h3", "", "Code examples");
-            h3.style.marginBottom = "12px";
-            card.appendChild(h3);
-            card.appendChild(codeEl);
-            mainEl.appendChild(card);
+            const block = createEl("section", "docs-block");
+            block.id = "examples-" + section.id;
+            block.appendChild(createEl("h3", "", "Code examples"));
+            block.appendChild(codeEl);
+            mainEl.appendChild(block);
           }
         }
 
