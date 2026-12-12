@@ -33,6 +33,8 @@ current_phase_name: "Global & Per-User Rate Limits, Concurrent Routing & Snapsho
 - [x] Phase 7: `/snapshot` Usage & System Console
 - [x] Phase 8: Authenticated `/docs` Documentation Portal
 - [x] Phase 9: Global & Per-User Rate Limits, Concurrent Routing & Snapshot Time-Series
+- [x] Quick 261212-inv: Password Visibility Toggles, Dashboard UI Invite & Supabase Onboarding
+- [x] Quick 261212-usr: Per-User Usage Logs & Personal Usage View
 
 ## Key Context
 
