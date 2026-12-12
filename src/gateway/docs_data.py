@@ -450,6 +450,67 @@ def build_docs_payload(
             "endpoints": [
                 {
                     "method": "POST",
+                    "path": "/auth/invite",
+                    "auth": "Bearer AAL2 JWT",
+                    "summary": (
+                        "Auto-confirm and provision an invited user from the Dashboard UI with temporary password "
+                        "<first 5 chars before '@'>-12345, sending an onboarding link to /login."
+                    ),
+                    "parameters": [
+                        {"name": "email", "type": "string", "required": "yes", "description": "Invitee email address."},
+                    ],
+                    "response_fields": [
+                        {"name": "status", "type": "\"invited\"", "description": "Provisioning status."},
+                        {"name": "email", "type": "string", "description": "Invited email address."},
+                        {"name": "login_url", "type": "string", "description": "Onboarding /login URL."},
+                        {"name": "email_sent", "type": "boolean", "description": "Whether Resend email delivery succeeded."},
+                        {"name": "message", "type": "string", "description": "Human-readable status message."},
+                    ],
+                },
+                {
+                    "method": "POST",
+                    "path": "/auth/onboarding/password",
+                    "auth": "Bearer AAL1/AAL2 JWT",
+                    "summary": "Set a permanent password on first sign-in or Supabase invite onboarding and clear must_reset_password.",
+                    "parameters": [
+                        {"name": "new_password", "type": "string", "required": "yes", "description": "New password (min 8 chars, cannot equal temporary default)."},
+                    ],
+                    "response_fields": [
+                        {"name": "access_token", "type": "string", "description": "Fresh session JWT ready for 2FA TOTP enrollment."},
+                        {"name": "must_reset_password", "type": "boolean", "description": "Cleared to false."},
+                    ],
+                },
+                {
+                    "method": "POST",
+                    "path": "/auth/supabase/session",
+                    "auth": "Public (rate-limited)",
+                    "summary": "Verify Supabase implicit invite callback tokens (#access_token=...&type=invite) for /login onboarding.",
+                    "parameters": [
+                        {"name": "access_token", "type": "string", "required": "yes", "description": "Access token from URL hash."},
+                        {"name": "refresh_token", "type": "string", "required": "no", "description": "Refresh token from URL hash."},
+                        {"name": "type", "type": "string", "required": "no", "description": "Supabase redirect flow type (e.g. invite)."},
+                    ],
+                    "response_fields": [
+                        {"name": "must_reset_password", "type": "boolean", "description": "True when invite onboarding requires password setup."},
+                        {"name": "mfa_enrolled", "type": "boolean", "description": "Whether a verified TOTP factor already exists."},
+                    ],
+                },
+                {
+                    "method": "POST",
+                    "path": "/auth/supabase/callback",
+                    "auth": "Public (rate-limited)",
+                    "summary": "Exchange Supabase OTP token_hash query parameter (?token_hash=...&type=invite) for an onboarding session.",
+                    "parameters": [
+                        {"name": "token_hash", "type": "string", "required": "yes", "description": "Token hash from Supabase email link."},
+                        {"name": "type", "type": "string", "required": "no", "description": "OTP type (defaults to invite)."},
+                    ],
+                    "response_fields": [
+                        {"name": "access_token", "type": "string", "description": "Session JWT."},
+                        {"name": "must_reset_password", "type": "boolean", "description": "True when invite onboarding requires password setup."},
+                    ],
+                },
+                {
+                    "method": "POST",
                     "path": "/admin/invite",
                     "auth": "X-Admin-Secret header",
                     "summary": "Create a single-use invite token and send an onboarding email via Resend.",
@@ -839,9 +900,25 @@ def build_docs_payload(
                 },
                 {
                     "method": "GET",
+                    "path": "/usage/logs",
+                    "auth": "Bearer JWT (AAL2)",
+                    "summary": "List the authenticated user's own usage logs, totals, and per-model breakdown (optionally filtered by api_key_id).",
+                    "parameters": [
+                        {"name": "api_key_id", "type": "string", "required": "no", "description": "Optional API key UUID belonging to the current user."},
+                        {"name": "limit", "type": "integer", "required": "no", "description": "Maximum log rows to return (1-500, default 100)."},
+                    ],
+                    "response_fields": [
+                        {"name": "totals", "type": "object", "description": "Aggregated requests, token counts, and errors for the user."},
+                        {"name": "by_model", "type": "array", "description": "Per-model token breakdown for the user."},
+                        {"name": "logs", "type": "array", "description": "Newest-first usage log entries enriched with api_key_name and api_key_prefix."},
+                        {"name": "api_keys", "type": "array", "description": "Non-sensitive key metadata for filter dropdowns."},
+                    ],
+                },
+                {
+                    "method": "GET",
                     "path": "/snapshot/data",
                     "auth": "Bearer JWT (AAL2)",
-                    "summary": "Aggregated token usage totals, per-model breakdown, recent history, key pool, and connection status.",
+                    "summary": "User-scoped token usage totals, per-model breakdown, recent history, key pool, and connection status.",
                     "parameters": [],
                     "response_fields": [
                         {"name": "usage", "type": "object", "description": "totals, by_model, and recent history rows."},

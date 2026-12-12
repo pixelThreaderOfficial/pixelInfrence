@@ -102,7 +102,9 @@ sequenceDiagram
 ## 1. Supabase Setup
 
 1. **Create a Supabase project** in the Supabase dashboard.
-2. **Enable TOTP MFA**:
+2. **Configure Auth Redirect URLs**:
+   - Navigate to **Authentication → URL Configuration**, set **Site URL** to `https://infrence.pixelthreader.pro/login` (or your production domain `/login`), and add `https://infrence.pixelthreader.pro/**` to **Redirect URLs** so direct Supabase invites onboard cleanly to `/login`.
+3. **Enable TOTP MFA**:
    - Navigate to **Authentication → Multi-Factor Authentication** and ensure **TOTP (App Authenticator)** is enabled.
 3. **Run the database schema**:
    - Open **SQL Editor** in your Supabase dashboard.
@@ -206,7 +208,12 @@ server {
 
 ## 6. API Usage Examples
 
-### Invite a User (Admin)
+### Invite a User
+
+You can invite users from **Dashboard → Invite User** (authenticated AAL2 session via `POST /auth/invite`), via **Supabase Dashboard → Authentication → Users → Invite user**, or via `POST /admin/invite`:
+
+- **Dashboard UI (`POST /auth/invite`)** & **Supabase Direct Invite**: Auto-confirms the account with temporary password `<first 5 chars before '@'>-12345` (or handles the Supabase invite link callback on `/login`), then requires the user to set a new password and enroll 2FA TOTP before accessing `/dashboard`.
+- **CLI / Headless Admin Secret (`POST /admin/invite`)**:
 
 ```bash
 curl -X POST https://infrence.pixelthreader.pro/admin/invite \

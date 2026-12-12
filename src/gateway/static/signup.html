@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Cascadia+Code:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/styles.css?v=17">
+  <link rel="stylesheet" href="/static/styles.css?v=18">
 </head>
 <body>
   <div class="auth-theme-corner">
@@ -48,7 +48,10 @@
 
         <div class="form-group">
           <label for="password">Password (min 8 characters)</label>
-          <input id="password" name="password" type="password" required minlength="8" autocomplete="new-password" placeholder="••••••••">
+          <div class="password-field">
+            <input id="password" name="password" type="password" required minlength="8" autocomplete="new-password" placeholder="••••••••">
+            <button type="button" class="password-toggle-btn" data-password-toggle="password" aria-label="Show password" aria-pressed="false"></button>
+          </div>
         </div>
 
         <button id="signup-submit" type="submit" class="btn btn-primary btn-block">Accept Invite &amp; Sign Up</button>
@@ -67,7 +70,7 @@
     </div>
   </main>
 
-  <script src="/static/app.js?v=9"></script>
+  <script src="/static/app.js?v=10"></script>
   <script>
     (function () {
       "use strict";

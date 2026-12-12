@@ -91,8 +91,14 @@ class GatewayStore(Protocol):
         """Record a completion usage log entry."""
         ...
 
-    def list_usage_logs(self, limit: int = 200) -> list[dict[str, Any]]:
-        """List recent usage log entries ordered newest-first."""
+    def list_usage_logs(
+        self,
+        limit: int = 200,
+        *,
+        user_id: str | None = None,
+        api_key_id: str | None = None,
+    ) -> list[dict[str, Any]]:
+        """List recent usage log entries ordered newest-first, optionally scoped by user/key."""
         ...
 
     def get_rate_limit_config(self) -> dict[str, Any] | None:
@@ -363,18 +369,23 @@ class SupabaseGatewayStore:
             .execute()
         )
 
-    def list_usage_logs(self, limit: int = 200) -> list[dict[str, Any]]:
+    def list_usage_logs(
+        self,
+        limit: int = 200,
+        *,
+        user_id: str | None = None,
+        api_key_id: str | None = None,
+    ) -> list[dict[str, Any]]:
         client = self._get_client()
-        response = (
-            client.table("usage_logs")
-            .select(
-                "id, user_id, api_key_id, provider, model, prompt_tokens, "
-                "completion_tokens, total_tokens, status_code, created_at"
-            )
-            .order("created_at", desc=True)
-            .limit(limit)
-            .execute()
+        query = client.table("usage_logs").select(
+            "id, user_id, api_key_id, provider, model, prompt_tokens, "
+            "completion_tokens, total_tokens, status_code, created_at"
         )
+        if user_id:
+            query = query.eq("user_id", user_id)
+        if api_key_id:
+            query = query.eq("api_key_id", api_key_id)
+        response = query.order("created_at", desc=True).limit(limit).execute()
         return [dict(row) for row in (response.data or [])]
 
     def get_rate_limit_config(self) -> dict[str, Any] | None:
@@ -585,9 +596,21 @@ class InMemoryGatewayStore:
                 }
             )
 
-    def list_usage_logs(self, limit: int = 200) -> list[dict[str, Any]]:
+    def list_usage_logs(
+        self,
+        limit: int = 200,
+        *,
+        user_id: str | None = None,
+        api_key_id: str | None = None,
+    ) -> list[dict[str, Any]]:
         with self._lock:
-            return [dict(row) for row in reversed(self.usage_logs)][:limit]
+            rows = [
+                dict(row)
+                for row in reversed(self.usage_logs)
+                if (not user_id or row.get("user_id") == user_id)
+                and (not api_key_id or row.get("api_key_id") == api_key_id)
+            ]
+            return rows[:limit]
 
     def get_rate_limit_config(self) -> dict[str, Any] | None:
         with self._lock:

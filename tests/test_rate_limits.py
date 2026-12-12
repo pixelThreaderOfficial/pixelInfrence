@@ -406,7 +406,7 @@ def test_dashboard_html_includes_rate_limit_config_sheet() -> None:
         'id="rl-per-user-rpm"',
         'id="rl-max-concurrent"',
         "/config/rate-limits",
-        "styles.css?v=17",
+        "styles.css?v=18",
     ):
         assert hook in html
     assert "inner" + "HTML" not in html

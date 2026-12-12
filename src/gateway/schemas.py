@@ -110,6 +110,45 @@ class LoginResponse(BaseModel):
     aal: str
     mfa_enrolled: bool
     factors: list[dict[str, Any]]
+    must_reset_password: bool = False
+    email: str | None = None
+
+
+class UiInviteRequest(BaseModel):
+    """Authenticated console request to auto-confirm and invite a user."""
+
+    email: str
+
+
+class UiInviteResponse(BaseModel):
+    """Response after creating and emailing an auto-confirmed user invite."""
+
+    status: Literal["invited"] = "invited"
+    email: str
+    login_url: str
+    email_sent: bool
+    message: str
+
+
+class OnboardingPasswordRequest(BaseModel):
+    """Forced first-login password update payload."""
+
+    new_password: str = Field(min_length=8)
+
+
+class SupabaseSessionRequest(BaseModel):
+    """Implicit-flow Supabase invite/recovery redirect tokens from URL hash."""
+
+    access_token: str
+    refresh_token: str = ""
+    type: str | None = None
+
+
+class SupabaseCallbackRequest(BaseModel):
+    """OTP/PKCE token-hash verification payload from Supabase email redirect."""
+
+    token_hash: str
+    type: str = "invite"
 
 
 class MFAEnrollRequest(BaseModel):

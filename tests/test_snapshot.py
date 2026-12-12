@@ -448,9 +448,152 @@ def test_snapshot_html_includes_requests_chart_and_rate_limit_cards() -> None:
         'id="rl-concurrent-stat"',
         'id="rl-mode-pill"',
         "createElementNS",
-        "styles.css?v=17",
+        "styles.css?v=18",
     ):
         assert hook in html
     assert "inner" + "HTML" not in html
     for cdn in ("chart.js", "cdn.jsdelivr.net", "unpkg.com", "d3js.org", "echarts"):
         assert cdn not in html.lower()
+
+
+def test_usage_logs_and_snapshot_are_strictly_scoped_per_user() -> None:
+    store = InMemoryGatewayStore()
+    key_a1 = "gw_user_a_key_one_12345"
+    key_a2 = "gw_user_a_key_two_12345"
+    key_b1 = "gw_user_b_key_one_12345"
+
+    rec_a1 = store.create_api_key(
+        user_id="user-a",
+        name="Alpha App",
+        key_prefix=key_a1[:10],
+        key_hash=hash_token(key_a1),
+    )
+    rec_a2 = store.create_api_key(
+        user_id="user-a",
+        name="Beta Script",
+        key_prefix=key_a2[:10],
+        key_hash=hash_token(key_a2),
+    )
+    rec_b1 = store.create_api_key(
+        user_id="user-b",
+        name="Other User App",
+        key_prefix=key_b1[:10],
+        key_hash=hash_token(key_b1),
+    )
+
+    store.log_usage(
+        user_id="user-a",
+        api_key_id=rec_a1["id"],
+        provider="groq",
+        model="llama-3.3-70b-versatile",
+        prompt_tokens=10,
+        completion_tokens=5,
+        total_tokens=15,
+        status_code=200,
+    )
+    store.log_usage(
+        user_id="user-a",
+        api_key_id=rec_a2["id"],
+        provider="gemini",
+        model="gemini-2.5-flash",
+        prompt_tokens=20,
+        completion_tokens=10,
+        total_tokens=30,
+        status_code=200,
+    )
+    store.log_usage(
+        user_id="user-b",
+        api_key_id=rec_b1["id"],
+        provider="nvidia",
+        model="nvidia/nemotron-secret-model",
+        prompt_tokens=500,
+        completion_tokens=500,
+        total_tokens=1000,
+        status_code=502,
+    )
+
+    app = create_app(settings=_make_settings(), store=store)
+    client = TestClient(app)
+
+    jwt_a = _make_jwt(user_id="user-a", email="a@example.com", aal="aal2")
+    jwt_b = _make_jwt(user_id="user-b", email="b@example.com", aal="aal2")
+
+    # /snapshot/data for User A only includes User A's 2 logs (45 tokens), never User B's 1000 tokens
+    snap_a = client.get("/snapshot/data", headers={"Authorization": f"Bearer {jwt_a}"})
+    assert snap_a.status_code == 200
+    snap_a_body = snap_a.json()
+    assert snap_a_body["usage"]["totals"] == {
+        "requests": 2,
+        "prompt_tokens": 30,
+        "completion_tokens": 15,
+        "total_tokens": 45,
+        "errors": 0,
+    }
+    assert len(snap_a_body["usage"]["history"]) == 2
+    assert {item["api_key_name"] for item in snap_a_body["usage"]["history"]} == {
+        "Alpha App",
+        "Beta Script",
+    }
+    assert "nvidia/nemotron-secret-model" not in snap_a.text
+    assert sum(b["requests"] for b in snap_a_body["timeseries"]) == 2
+
+    # /snapshot/data for User B only includes User B's 1 log
+    snap_b = client.get("/snapshot/data", headers={"Authorization": f"Bearer {jwt_b}"})
+    assert snap_b.status_code == 200
+    assert snap_b.json()["usage"]["totals"]["requests"] == 1
+    assert snap_b.json()["usage"]["totals"]["total_tokens"] == 1000
+
+    # /usage/logs supports api_key_id filtering for own keys and isolates cross-user key IDs
+    assert client.get("/usage/logs").status_code == 401
+    logs_a_all = client.get("/usage/logs", headers={"Authorization": f"Bearer {jwt_a}"})
+    assert logs_a_all.status_code == 200
+    assert len(logs_a_all.json()["logs"]) == 2
+
+    logs_a_k1 = client.get(
+        f"/usage/logs?api_key_id={rec_a1['id']}",
+        headers={"Authorization": f"Bearer {jwt_a}"},
+    )
+    assert logs_a_k1.status_code == 200
+    assert len(logs_a_k1.json()["logs"]) == 1
+    assert logs_a_k1.json()["logs"][0]["api_key_name"] == "Alpha App"
+
+    # Passing User B's key ID as User A returns zero rows
+    logs_cross = client.get(
+        f"/usage/logs?api_key_id={rec_b1['id']}",
+        headers={"Authorization": f"Bearer {jwt_a}"},
+    )
+    assert logs_cross.status_code == 200
+    assert logs_cross.json()["logs"] == []
+    assert logs_cross.json()["totals"]["requests"] == 0
+
+
+def test_supabase_store_list_usage_logs_applies_user_and_key_filters() -> None:
+    from gateway.store import SupabaseGatewayStore
+
+    eq_calls: list[tuple[str, str]] = []
+
+    class _FakeQuery:
+        def select(self, *_args: Any, **_kwargs: Any) -> "_FakeQuery":
+            return self
+
+        def eq(self, col: str, val: str) -> "_FakeQuery":
+            eq_calls.append((col, val))
+            return self
+
+        def order(self, *_args: Any, **_kwargs: Any) -> "_FakeQuery":
+            return self
+
+        def limit(self, *_args: Any, **_kwargs: Any) -> "_FakeQuery":
+            return self
+
+        def execute(self) -> Any:
+            return MagicMock(data=[{"id": "log-1", "user_id": "u-1"}])
+
+    fake_client = MagicMock()
+    fake_client.table.return_value = _FakeQuery()
+
+    sb_store = SupabaseGatewayStore(_make_settings())
+    sb_store._client = fake_client
+    rows = sb_store.list_usage_logs(limit=50, user_id="u-1", api_key_id="k-1")
+    assert rows == [{"id": "log-1", "user_id": "u-1"}]
+    assert eq_calls == [("user_id", "u-1"), ("api_key_id", "k-1")]

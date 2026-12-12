@@ -693,8 +693,100 @@
     tbody.replaceChildren.apply(tbody, rows);
   }
 
+  function createEyeIcon(isVisible) {
+    const ns = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(ns, "svg");
+    svg.setAttribute("width", "16");
+    svg.setAttribute("height", "16");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("fill", "none");
+    svg.setAttribute("stroke", "currentColor");
+    svg.setAttribute("stroke-width", "1.5");
+    svg.setAttribute("stroke-linecap", "round");
+    svg.setAttribute("stroke-linejoin", "round");
+    svg.setAttribute("aria-hidden", "true");
+
+    if (isVisible) {
+      const p1 = document.createElementNS(ns, "path");
+      p1.setAttribute("d", "M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94");
+      const p2 = document.createElementNS(ns, "path");
+      p2.setAttribute("d", "M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19");
+      const p3 = document.createElementNS(ns, "path");
+      p3.setAttribute("d", "M14.12 14.12a3 3 0 1 1-4.24-4.24");
+      const line = document.createElementNS(ns, "line");
+      line.setAttribute("x1", "1");
+      line.setAttribute("y1", "1");
+      line.setAttribute("x2", "23");
+      line.setAttribute("y2", "23");
+      svg.append(p1, p2, p3, line);
+    } else {
+      const path = document.createElementNS(ns, "path");
+      path.setAttribute("d", "M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z");
+      const circle = document.createElementNS(ns, "circle");
+      circle.setAttribute("cx", "12");
+      circle.setAttribute("cy", "12");
+      circle.setAttribute("r", "3");
+      svg.append(path, circle);
+    }
+    return svg;
+  }
+
+  function initPasswordToggles(root) {
+    const scope = root || document;
+    const buttons = scope.querySelectorAll("[data-password-toggle]");
+    buttons.forEach(function (btn) {
+      if (btn.dataset.pwBound === "1") {
+        return;
+      }
+      btn.dataset.pwBound = "1";
+      const targetId = btn.getAttribute("data-password-toggle");
+      const input = targetId
+        ? document.getElementById(targetId)
+        : btn.parentElement && btn.parentElement.querySelector("input");
+      if (!input) {
+        return;
+      }
+
+      function syncState() {
+        const visible = input.type === "text";
+        btn.setAttribute("aria-pressed", visible ? "true" : "false");
+        btn.setAttribute("aria-label", visible ? "Hide password" : "Show password");
+        btn.setAttribute("title", visible ? "Hide password" : "Show password");
+        btn.replaceChildren(createEyeIcon(visible));
+      }
+
+      syncState();
+      btn.addEventListener("click", function () {
+        input.type = input.type === "password" ? "text" : "password";
+        syncState();
+        input.focus();
+      });
+
+      const form = input.form;
+      if (form && form.dataset.pwResetBound !== "1") {
+        form.dataset.pwResetBound = "1";
+        form.addEventListener("reset", function () {
+          window.setTimeout(function () {
+            form.querySelectorAll("[data-password-toggle]").forEach(function (b) {
+              const id = b.getAttribute("data-password-toggle");
+              const inp = id ? document.getElementById(id) : null;
+              if (inp && inp.type !== "password") {
+                inp.type = "password";
+                b.setAttribute("aria-pressed", "false");
+                b.setAttribute("aria-label", "Show password");
+                b.setAttribute("title", "Show password");
+                b.replaceChildren(createEyeIcon(false));
+              }
+            });
+          }, 0);
+        });
+      }
+    });
+  }
+
   applyTheme(getTheme());
   initTooltips();
+  initPasswordToggles(document);
 
   window.GatewayUI = {
     SESSION_KEY: SESSION_KEY,
@@ -702,6 +794,7 @@
     applyTheme: applyTheme,
     initTheme: initTheme,
     initTooltips: initTooltips,
+    initPasswordToggles: initPasswordToggles,
     getSession: getSession,
     setSession: setSession,
     clearSession: clearSession,

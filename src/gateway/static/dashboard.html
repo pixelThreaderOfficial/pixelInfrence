@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Cascadia+Code:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/styles.css?v=17">
+  <link rel="stylesheet" href="/static/styles.css?v=18">
 </head>
 <body>
   <header class="app-header">
@@ -127,6 +127,21 @@
       <div id="create-key-status" class="alert hidden" role="status"></div>
     </section>
 
+    <section class="card">
+      <div class="section-header">
+        <h2>Invite User</h2>
+      </div>
+      <p class="muted">Auto-confirm a user account with temporary password <code class="mono">&lt;first 5 chars before @&gt;-12345</code>. On first sign-in they must set a new password and enroll 2FA TOTP.</p>
+      <form id="invite-user-form" class="inline-form">
+        <div class="form-group">
+          <label for="invite-email">User Email</label>
+          <input id="invite-email" name="email" type="email" required autocomplete="off" placeholder="friend@example.com">
+        </div>
+        <button id="invite-user-btn" type="submit" class="btn btn-primary">Send Invite</button>
+      </form>
+      <div id="invite-user-status" class="alert hidden" role="status"></div>
+    </section>
+
     <section class="page-section">
       <div class="section-header">
         <h2>Personal API Keys</h2>
@@ -148,6 +163,49 @@
         </table>
       </div>
       <div id="keys-status" class="alert hidden" role="status"></div>
+    </section>
+
+    <section class="page-section">
+      <div class="section-header">
+        <h2>Your Usage Logs</h2>
+        <div style="display:flex;align-items:center;gap:10px;">
+          <select id="usage-key-filter" aria-label="Filter your usage logs by API key" style="width:auto;min-width:170px;height:30px;font-size:0.78rem;">
+            <option value="">All API Keys</option>
+          </select>
+          <button id="refresh-usage-btn" type="button" class="btn btn-secondary btn-sm">Refresh</button>
+          <a href="/snapshot" class="btn btn-secondary btn-sm">Full Snapshot</a>
+        </div>
+      </div>
+      <div class="stats-grid" style="margin-bottom:16px;">
+        <div class="stat-card">
+          <div class="stat-label">Your Requests</div>
+          <div id="dash-stat-requests" class="stat-value"><span class="sk sk-num" aria-hidden="true"></span></div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Your Tokens</div>
+          <div id="dash-stat-tokens" class="stat-value"><span class="sk sk-num" aria-hidden="true"></span></div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Your Errors</div>
+          <div id="dash-stat-errors" class="stat-value"><span class="sk sk-num" aria-hidden="true"></span></div>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Time</th>
+              <th>API Key</th>
+              <th>Provider</th>
+              <th>Model</th>
+              <th>Tokens</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="usage-tbody"></tbody>
+        </table>
+      </div>
+      <div id="usage-status" class="alert hidden" role="status"></div>
     </section>
 
     <section class="page-section">
@@ -230,7 +288,7 @@
     </form>
   </aside>
 
-  <script src="/static/app.js?v=9"></script>
+  <script src="/static/app.js?v=10"></script>
   <script>
     (function () {
       "use strict";
@@ -262,9 +320,22 @@
       const copyNewKeyBtn = document.getElementById("copy-new-key-btn");
       const createKeyStatus = document.getElementById("create-key-status");
 
+      const inviteUserForm = document.getElementById("invite-user-form");
+      const inviteEmailInput = document.getElementById("invite-email");
+      const inviteUserBtn = document.getElementById("invite-user-btn");
+      const inviteUserStatus = document.getElementById("invite-user-status");
+
       const refreshKeysBtn = document.getElementById("refresh-keys-btn");
       const keysTbody = document.getElementById("keys-tbody");
       const keysStatus = document.getElementById("keys-status");
+
+      const usageKeyFilter = document.getElementById("usage-key-filter");
+      const refreshUsageBtn = document.getElementById("refresh-usage-btn");
+      const dashStatRequests = document.getElementById("dash-stat-requests");
+      const dashStatTokens = document.getElementById("dash-stat-tokens");
+      const dashStatErrors = document.getElementById("dash-stat-errors");
+      const usageTbody = document.getElementById("usage-tbody");
+      const usageStatus = document.getElementById("usage-status");
 
       const curlSnippet = document.getElementById("curl-snippet");
       const copyCurlBtn = document.getElementById("copy-curl-btn");
@@ -534,6 +605,119 @@
       refreshHealthBtn.addEventListener("click", loadHealth);
       refreshKeysBtn.addEventListener("click", loadKeys);
 
+      function renderUsageKeyOptions(apiKeys) {
+        const selected = usageKeyFilter.value;
+        const opts = [];
+        const allOpt = document.createElement("option");
+        allOpt.value = "";
+        allOpt.textContent = "All API Keys";
+        opts.push(allOpt);
+        (apiKeys || []).forEach(function (k) {
+          const opt = document.createElement("option");
+          opt.value = k.id || "";
+          opt.textContent = (k.name || "Unnamed") + (k.key_prefix ? " (" + k.key_prefix + "…)" : "");
+          opts.push(opt);
+        });
+        usageKeyFilter.replaceChildren.apply(usageKeyFilter, opts);
+        if (selected && Array.from(usageKeyFilter.options).some(function (o) { return o.value === selected; })) {
+          usageKeyFilter.value = selected;
+        }
+      }
+
+      async function loadUserUsage() {
+        window.GatewayUI.setStatus(usageStatus, "", "info");
+        try {
+          const selectedKey = usageKeyFilter.value;
+          const query = selectedKey
+            ? "?limit=15&api_key_id=" + encodeURIComponent(selectedKey)
+            : "?limit=15";
+          const data = await window.GatewayUI.apiFetch("/usage/logs" + query);
+          const totals = (data && data.totals) || {};
+          dashStatRequests.textContent = Number(totals.requests || 0).toLocaleString();
+          dashStatTokens.textContent = Number(totals.total_tokens || 0).toLocaleString();
+          dashStatErrors.textContent = Number(totals.errors || 0).toLocaleString();
+
+          renderUsageKeyOptions((data && data.api_keys) || []);
+
+          const logs = (data && data.logs) || [];
+          usageTbody.replaceChildren();
+          if (logs.length === 0) {
+            const row = document.createElement("tr");
+            const cell = document.createElement("td");
+            cell.colSpan = 6;
+            cell.className = "muted";
+            cell.textContent = selectedKey
+              ? "No usage logged for this API key yet."
+              : "No completion usage logged for your account yet.";
+            row.appendChild(cell);
+            usageTbody.appendChild(row);
+            return;
+          }
+
+          logs.forEach(function (item) {
+            const row = document.createElement("tr");
+
+            const timeTd = document.createElement("td");
+            timeTd.textContent = formatTimestamp(item.created_at);
+
+            const keyTd = document.createElement("td");
+            keyTd.textContent = item.api_key_name || (item.api_key_prefix ? item.api_key_prefix + "…" : "-");
+
+            const provTd = document.createElement("td");
+            provTd.textContent = window.GatewayUI.formatProviderName(item.provider);
+
+            const modelTd = document.createElement("td");
+            modelTd.className = "mono";
+            modelTd.textContent = item.model || "-";
+
+            const tokTd = document.createElement("td");
+            tokTd.textContent = Number(item.total_tokens || 0).toLocaleString();
+
+            const statusTd = document.createElement("td");
+            const badge = document.createElement("span");
+            const code = Number(item.status_code || 0);
+            badge.className = code >= 400 ? "badge badge-error" : "badge badge-ok";
+            badge.textContent = String(code || "-");
+            statusTd.appendChild(badge);
+
+            row.append(timeTd, keyTd, provTd, modelTd, tokTd, statusTd);
+            usageTbody.appendChild(row);
+          });
+        } catch (err) {
+          window.GatewayUI.setStatus(usageStatus, err.message || "Failed to load your usage logs", "error");
+        }
+      }
+
+      refreshUsageBtn.addEventListener("click", loadUserUsage);
+      usageKeyFilter.addEventListener("change", loadUserUsage);
+
+      inviteUserForm.addEventListener("submit", async function (event) {
+        event.preventDefault();
+        window.GatewayUI.setStatus(inviteUserStatus, "", "info");
+        inviteUserBtn.disabled = true;
+
+        try {
+          const res = await window.GatewayUI.apiFetch("/auth/invite", {
+            method: "POST",
+            body: { email: inviteEmailInput.value.trim() },
+          });
+          inviteUserForm.reset();
+          window.GatewayUI.setStatus(
+            inviteUserStatus,
+            res.message || "User invited and auto-confirmed.",
+            res.email_sent ? "success" : "info"
+          );
+          window.GatewayUI.toast(
+            res.email_sent ? "Invite sent to " + res.email : "User provisioned (" + res.email + ")",
+            res.email_sent ? "success" : "warning"
+          );
+        } catch (err) {
+          window.GatewayUI.setStatus(inviteUserStatus, err.message || "Failed to send invite", "error");
+        } finally {
+          inviteUserBtn.disabled = false;
+        }
+      });
+
       // Rate-limit Config slide-over Sheet
       const openConfigSheetBtn = document.getElementById("open-config-sheet-btn");
       const rlSheetBackdrop = document.getElementById("rate-limit-sheet-backdrop");
@@ -636,11 +820,13 @@
         });
         healthGrid.replaceChildren.apply(healthGrid, healthSkeletons);
         window.GatewayUI.renderTableSkeleton(keysTbody, ["110px", "88px", "105px", "72px", "58px", "64px"], 3);
+        window.GatewayUI.renderTableSkeleton(usageTbody, ["105px", "96px", "78px", "145px", "60px", "48px"], 3);
       }
 
       renderDashboardSkeleton();
       loadHealth();
       loadKeys();
+      loadUserUsage();
     })();
   </script>
 </body>

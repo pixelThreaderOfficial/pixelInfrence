@@ -11,6 +11,7 @@ import os
 from pathlib import Path
 import time
 from typing import Any, Callable, Literal
+from urllib.parse import quote
 import uuid
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response, status
@@ -29,6 +30,7 @@ from gateway.auth import (
     SlidingWindowRateLimiter,
     SupabaseAuthService,
     authenticate_api_key,
+    derive_default_password,
     generate_gateway_api_key,
     generate_invite_token,
     get_current_user,
@@ -69,11 +71,16 @@ from gateway.schemas import (
     MFAEnrollResponse,
     MFAVerifyRequest,
     MFAVerifyResponse,
+    OnboardingPasswordRequest,
     RateLimitConfigResponse,
     ResetPasswordRequest,
     ResetPasswordResponse,
     SignupRequest,
     SignupResponse,
+    SupabaseCallbackRequest,
+    SupabaseSessionRequest,
+    UiInviteRequest,
+    UiInviteResponse,
     UpdateRateLimitConfigRequest,
 )
 from gateway.startup import run_dev_startup_checks
@@ -203,6 +210,9 @@ def _aggregate_usage(
     history = [
         {
             "id": str(row.get("id") or ""),
+            "api_key_id": str(row.get("api_key_id") or ""),
+            "api_key_name": str(row.get("api_key_name") or ""),
+            "api_key_prefix": str(row.get("api_key_prefix") or ""),
             "provider": str(row.get("provider") or "unknown"),
             "model": str(row.get("model") or "unknown"),
             "prompt_tokens": int(row.get("prompt_tokens") or 0),
@@ -707,9 +717,12 @@ def create_app(
     logger.info("Gateway initialized: %s", resolved_settings.safe_summary())
 
     @application.get("/", include_in_schema=False)
-    def root_redirect() -> RedirectResponse:
+    def root_redirect(request: Request) -> RedirectResponse:
+        target = "/login"
+        if request.url.query:
+            target = f"/login?{request.url.query}"
         return RedirectResponse(
-            url="/login",
+            url=target,
             status_code=status.HTTP_307_TEMPORARY_REDIRECT,
         )
 
@@ -751,8 +764,36 @@ def create_app(
             **build_docs_payload(resolved_settings, key_pool.snapshot_slots()),
         }
 
+    def _enrich_user_usage(
+        user_id: str, *, limit: int = 200, api_key_id: str | None = None
+    ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        user_keys = resolved_store.list_api_keys(user_id)
+        key_lookup = {str(k["id"]): k for k in user_keys}
+        raw_logs = resolved_store.list_usage_logs(
+            limit=limit,
+            user_id=user_id,
+            api_key_id=api_key_id,
+        )
+        enriched: list[dict[str, Any]] = []
+        for row in raw_logs:
+            item = dict(row)
+            key_rec = key_lookup.get(str(item.get("api_key_id") or ""))
+            item["api_key_name"] = str(key_rec.get("name") or "") if key_rec else ""
+            item["api_key_prefix"] = str(key_rec.get("key_prefix") or "") if key_rec else ""
+            enriched.append(item)
+        key_options = [
+            {
+                "id": str(k["id"]),
+                "name": str(k["name"]),
+                "key_prefix": str(k["key_prefix"]),
+                "revoked_at": k.get("revoked_at"),
+            }
+            for k in user_keys
+        ]
+        return enriched, key_options
+
     def _build_snapshot_payload(user: AuthenticatedUser) -> dict[str, Any]:
-        usage_logs = resolved_store.list_usage_logs(limit=200)
+        usage_logs, api_keys_meta = _enrich_user_usage(user.user_id, limit=200)
         key_slots = key_pool.snapshot_slots()
         global_rpm = int(rate_limit_state["global_rpm"])
         per_user_rpm = int(rate_limit_state["per_user_rpm"])
@@ -767,6 +808,7 @@ def create_app(
             "user": {"user_id": user.user_id, "email": user.email, "aal": user.aal},
             "generated_at": datetime.now(timezone.utc).isoformat(),
             "usage": _aggregate_usage(usage_logs, history_limit=50),
+            "api_keys": api_keys_meta,
             "timeseries": _aggregate_timeseries(usage_logs),
             "rate_limits": {
                 "config": {
@@ -795,6 +837,27 @@ def create_app(
         user: AuthenticatedUser = Depends(get_current_user),
     ) -> dict[str, Any]:
         return _build_snapshot_payload(user)
+
+    @application.get("/usage/logs")
+    def user_usage_logs(
+        api_key_id: str | None = Query(default=None),
+        limit: int = Query(default=100, ge=1, le=500),
+        user: AuthenticatedUser = Depends(get_current_user),
+    ) -> dict[str, Any]:
+        logs, api_keys_meta = _enrich_user_usage(
+            user.user_id,
+            limit=limit,
+            api_key_id=api_key_id.strip() if api_key_id else None,
+        )
+        agg = _aggregate_usage(logs, history_limit=limit)
+        return {
+            "user": {"user_id": user.user_id, "email": user.email, "aal": user.aal},
+            "generated_at": datetime.now(timezone.utc).isoformat(),
+            "totals": agg["totals"],
+            "by_model": agg["by_model"],
+            "logs": agg["history"],
+            "api_keys": api_keys_meta,
+        }
 
     @application.get("/config/rate-limits", response_model=RateLimitConfigResponse)
     def get_rate_limits_config(
@@ -1043,6 +1106,97 @@ def create_app(
         result = resolved_auth.sign_in_with_password(
             email=request.email.strip().lower(),
             password=request.password,
+        )
+        return LoginResponse(**result)
+
+    @application.post("/auth/invite", response_model=UiInviteResponse)
+    def auth_ui_invite(
+        request: UiInviteRequest,
+        http_request: Request,
+        user: AuthenticatedUser = Depends(get_current_user),
+    ) -> UiInviteResponse:
+        _enforce_rate_limit(http_request, scope="ui_invite", limit=20, window_seconds=900)
+        normalized_email = request.email.strip().lower()
+        if "@" not in normalized_email or normalized_email.startswith("@") or normalized_email.endswith("@"):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Please provide a valid email address",
+            )
+        default_password = derive_default_password(normalized_email)
+        resolved_auth.create_invited_user(
+            email=normalized_email,
+            default_password=default_password,
+        )
+        login_url = f"{resolved_settings.resolved_base_url()}/login?email={quote(normalized_email)}"
+        email_sent = True
+        try:
+            resolved_email.send_onboarding_invite(
+                to_email=normalized_email,
+                login_url=login_url,
+            )
+        except Exception as exc:
+            email_sent = False
+            logger.warning(
+                "Invited user %s provisioned, but email send failed: %s",
+                normalized_email,
+                redact_text(str(exc), resolved_settings),
+            )
+        logger.info("User %s invited and auto-confirmed by %s", normalized_email, user.email or user.user_id)
+        message = (
+            f"User {normalized_email} auto-confirmed and onboarding email sent."
+            if email_sent
+            else (
+                f"User {normalized_email} auto-confirmed, but email delivery is unavailable. "
+                "Share the /login link and temporary password (<first 5 chars before '@'>-12345)."
+            )
+        )
+        return UiInviteResponse(
+            email=normalized_email,
+            login_url=login_url,
+            email_sent=email_sent,
+            message=message,
+        )
+
+    @application.post("/auth/onboarding/password", response_model=LoginResponse)
+    def auth_onboarding_password(
+        request: OnboardingPasswordRequest,
+        http_request: Request,
+        user: AuthenticatedUser = Depends(get_current_user_any_aal),
+    ) -> LoginResponse:
+        _enforce_rate_limit(
+            http_request, scope="onboarding_password", limit=15, window_seconds=900
+        )
+        result = resolved_auth.complete_onboarding_password(
+            user_id=user.user_id,
+            email=user.email,
+            new_password=request.new_password,
+        )
+        return LoginResponse(**result)
+
+    @application.post("/auth/supabase/session", response_model=LoginResponse)
+    def auth_supabase_session(
+        request: SupabaseSessionRequest, http_request: Request
+    ) -> LoginResponse:
+        _enforce_rate_limit(
+            http_request, scope="supabase_session", limit=20, window_seconds=900
+        )
+        result = resolved_auth.resolve_supabase_session(
+            access_token=request.access_token,
+            refresh_token=request.refresh_token,
+            flow_type=request.type,
+        )
+        return LoginResponse(**result)
+
+    @application.post("/auth/supabase/callback", response_model=LoginResponse)
+    def auth_supabase_callback(
+        request: SupabaseCallbackRequest, http_request: Request
+    ) -> LoginResponse:
+        _enforce_rate_limit(
+            http_request, scope="supabase_callback", limit=20, window_seconds=900
+        )
+        result = resolved_auth.verify_supabase_invite(
+            token_hash=request.token_hash,
+            otp_type=request.type,
         )
         return LoginResponse(**result)
 

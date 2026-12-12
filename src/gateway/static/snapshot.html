@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Cascadia+Code:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/styles.css?v=17">
+  <link rel="stylesheet" href="/static/styles.css?v=18">
 </head>
 <body>
   <header class="app-header">
@@ -68,7 +68,7 @@
 
     <section class="page-section">
       <div class="section-header">
-        <h2>Summary</h2>
+        <h2>Your Usage Summary</h2>
         <span id="generated-at-pill" class="badge badge-info">Updated -</span>
       </div>
       <div id="stats-grid" class="stats-grid">
@@ -120,7 +120,7 @@
 
     <section class="page-section">
       <div class="section-header">
-        <h2>Requests vs Time</h2>
+        <h2>Your Requests vs Time</h2>
         <span id="timeseries-window-pill" class="badge badge-info">Last 60m · 5m buckets</span>
       </div>
       <div class="chart-surface">
@@ -135,7 +135,7 @@
 
     <section class="page-section">
       <div class="section-header">
-        <h2>Usage by Model &amp; Provider</h2>
+        <h2>Your Usage by Model &amp; Provider</h2>
         <span id="model-count-pill" class="badge badge-info">0 models</span>
       </div>
       <div class="table-wrap">
@@ -177,14 +177,20 @@
 
     <section class="page-section">
       <div class="section-header">
-        <h2>Recent Usage History</h2>
-        <span id="history-count-pill" class="badge badge-info">0 entries</span>
+        <h2>Your Recent Usage History</h2>
+        <div style="display:flex;align-items:center;gap:10px;">
+          <select id="history-key-filter" aria-label="Filter usage history by API key" style="width:auto;min-width:170px;height:30px;font-size:0.78rem;">
+            <option value="">All API Keys</option>
+          </select>
+          <span id="history-count-pill" class="badge badge-info">0 entries</span>
+        </div>
       </div>
       <div class="table-wrap">
         <table>
           <thead>
             <tr>
               <th>Time</th>
+              <th>API Key</th>
               <th>Provider</th>
               <th>Model</th>
               <th><span class="th-hint" data-tooltip="Input tokens sent in this request">Prompt (tok)</span></th>
@@ -199,7 +205,7 @@
     </section>
   </div>
 
-  <script src="/static/app.js?v=9"></script>
+  <script src="/static/app.js?v=10"></script>
   <script>
     (function () {
       GatewayUI.initTheme(document.getElementById("theme-toggle-btn"));
@@ -234,8 +240,10 @@
       const keyPoolGrid = document.getElementById("key-pool-grid");
       const recentErrorsList = document.getElementById("recent-errors-list");
       const historyCountPill = document.getElementById("history-count-pill");
+      const historyKeyFilter = document.getElementById("history-key-filter");
       const historyTbody = document.getElementById("history-tbody");
       const autoToggle = document.getElementById("auto-refresh-toggle");
+      let lastHistoryRows = [];
 
       function formatNumber(val) {
         return Number(val || 0).toLocaleString();
@@ -705,21 +713,49 @@
         recentErrorsList.replaceChildren(...errItems);
       }
 
+      function renderKeyFilterOptions(apiKeys) {
+        const selected = historyKeyFilter.value;
+        const opts = [];
+        const allOpt = document.createElement("option");
+        allOpt.value = "";
+        allOpt.textContent = "All API Keys";
+        opts.push(allOpt);
+        (apiKeys || []).forEach((k) => {
+          const opt = document.createElement("option");
+          opt.value = k.id || "";
+          const label = (k.name || "Unnamed") + (k.key_prefix ? " (" + k.key_prefix + "…)" : "");
+          opt.textContent = label;
+          opts.push(opt);
+        });
+        historyKeyFilter.replaceChildren(...opts);
+        if (selected && Array.from(historyKeyFilter.options).some((o) => o.value === selected)) {
+          historyKeyFilter.value = selected;
+        }
+      }
+
       function renderHistory(rows) {
+        lastHistoryRows = rows || [];
+        const filterKeyId = historyKeyFilter.value;
+        const filtered = filterKeyId
+          ? lastHistoryRows.filter((row) => String(row.api_key_id || "") === filterKeyId)
+          : lastHistoryRows;
+
         historyCountPill.textContent =
-          rows.length + (rows.length === 1 ? " entry" : " entries");
-        if (!rows.length) {
+          filtered.length + (filtered.length === 1 ? " entry" : " entries");
+        if (!filtered.length) {
           const tr = document.createElement("tr");
           const td = document.createElement("td");
-          td.colSpan = 7;
+          td.colSpan = 8;
           td.className = "muted";
-          td.textContent = "No recent usage history.";
+          td.textContent = filterKeyId
+            ? "No usage entries for this API key."
+            : "No recent usage history.";
           tr.appendChild(td);
           historyTbody.replaceChildren(tr);
           return;
         }
 
-        const trs = rows.map((row) => {
+        const trs = filtered.map((row) => {
           const tr = document.createElement("tr");
           const provName = GatewayUI.formatProviderName(row.provider);
           const modelName = row.model || "-";
@@ -731,6 +767,14 @@
           tdTime.textContent = GatewayUI.formatTime(row.created_at, { relative: true });
           if (row.created_at) tdTime.setAttribute("data-tooltip", new Date(row.created_at).toLocaleString());
           tr.appendChild(tdTime);
+
+          const tdKey = document.createElement("td");
+          const keyLabel = row.api_key_name || (row.api_key_prefix ? row.api_key_prefix + "…" : "-");
+          tdKey.textContent = keyLabel;
+          if (row.api_key_prefix) {
+            tdKey.setAttribute("data-tooltip", "Prefix: " + row.api_key_prefix);
+          }
+          tr.appendChild(tdKey);
 
           const tdProv = document.createElement("td");
           tdProv.textContent = provName;
@@ -805,6 +849,7 @@
           renderByModel(usage.by_model || []);
           renderConnections(data.connections || []);
           renderCache(cache);
+          renderKeyFilterOptions(data.api_keys || []);
           renderHistory(usage.history || []);
         } catch (err) {
           if (err.status === 401 || err.status === 403) {
@@ -840,6 +885,10 @@
         }
       });
 
+      historyKeyFilter.addEventListener("change", function () {
+        renderHistory(lastHistoryRows);
+      });
+
       document
         .getElementById("refresh-snapshot-btn")
         .addEventListener("click", loadSnapshot);
@@ -859,7 +908,7 @@
 
       function renderSnapshotSkeleton() {
         GatewayUI.renderTableSkeleton(byModelTbody, ["72px", "160px", "48px", "56px", "68px", "64px", "40px"], 3);
-        GatewayUI.renderTableSkeleton(historyTbody, ["68px", "80px", "150px", "48px", "64px", "56px", "48px"], 3);
+        GatewayUI.renderTableSkeleton(historyTbody, ["68px", "92px", "80px", "150px", "48px", "64px", "56px", "48px"], 3);
 
         const connSkeletons = [0, 1, 2].map(() => {
           const card = document.createElement("div");

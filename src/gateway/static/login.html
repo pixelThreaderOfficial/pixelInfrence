@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Cascadia+Code:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/styles.css?v=17">
+  <link rel="stylesheet" href="/static/styles.css?v=18">
 </head>
 <body>
   <div class="auth-theme-corner">
@@ -43,7 +43,10 @@
 
         <div class="form-group">
           <label for="password">Password</label>
-          <input id="password" name="password" type="password" required autocomplete="current-password" placeholder="••••••••">
+          <div class="password-field">
+            <input id="password" name="password" type="password" required autocomplete="current-password" placeholder="••••••••">
+            <button type="button" class="password-toggle-btn" data-password-toggle="password" aria-label="Show password" aria-pressed="false"></button>
+          </div>
         </div>
 
         <button id="login-submit" type="submit" class="btn btn-primary btn-block">Continue</button>
@@ -66,6 +69,28 @@
         <div style="margin-top: 10px;">
           <button id="forgot-back" type="button" class="btn btn-secondary btn-block">Back to Sign In</button>
         </div>
+      </div>
+
+      <div id="onboarding-password-section" class="hidden">
+        <h2>Set Your Password</h2>
+        <p id="onboarding-password-subtitle" class="muted">Choose a permanent password before setting up 2FA TOTP.</p>
+        <form id="onboarding-password-form">
+          <div class="form-group">
+            <label for="onboarding-new-password">New Password (min 8 characters)</label>
+            <div class="password-field">
+              <input id="onboarding-new-password" name="new_password" type="password" required minlength="8" autocomplete="new-password" placeholder="••••••••">
+              <button type="button" class="password-toggle-btn" data-password-toggle="onboarding-new-password" aria-label="Show password" aria-pressed="false"></button>
+            </div>
+          </div>
+          <div class="form-group">
+            <label for="onboarding-confirm-password">Confirm New Password</label>
+            <div class="password-field">
+              <input id="onboarding-confirm-password" name="confirm_password" type="password" required minlength="8" autocomplete="new-password" placeholder="••••••••">
+              <button type="button" class="password-toggle-btn" data-password-toggle="onboarding-confirm-password" aria-label="Show password" aria-pressed="false"></button>
+            </div>
+          </div>
+          <button id="onboarding-password-submit" type="submit" class="btn btn-primary btn-block">Save Password &amp; Continue</button>
+        </form>
       </div>
 
       <div id="mfa-section" class="hidden">
@@ -111,12 +136,13 @@
     </div>
   </main>
 
-  <script src="/static/app.js?v=9"></script>
+  <script src="/static/app.js?v=10"></script>
   <script>
     (function () {
       "use strict";
 
       window.GatewayUI.initTheme(document.getElementById("theme-toggle-btn"));
+      window.GatewayUI.initPasswordToggles(document);
 
       const existing = window.GatewayUI.getSession();
       if (existing && existing.access_token && existing.aal === "aal2") {
@@ -128,6 +154,13 @@
       const emailInput = document.getElementById("email");
       const passwordInput = document.getElementById("password");
       const loginSubmit = document.getElementById("login-submit");
+
+      const onboardingSection = document.getElementById("onboarding-password-section");
+      const onboardingSubtitle = document.getElementById("onboarding-password-subtitle");
+      const onboardingForm = document.getElementById("onboarding-password-form");
+      const onboardingNewPwInput = document.getElementById("onboarding-new-password");
+      const onboardingConfirmPwInput = document.getElementById("onboarding-confirm-password");
+      const onboardingSubmit = document.getElementById("onboarding-password-submit");
 
       const mfaSection = document.getElementById("mfa-section");
       const mfaEnrollBox = document.getElementById("mfa-enroll-box");
@@ -154,6 +187,137 @@
         challengeId: "",
       };
 
+      async function handleAuthStage(data) {
+        pendingAuth.accessToken = data.access_token || "";
+        pendingAuth.refreshToken = data.refresh_token || "";
+
+        if (data.must_reset_password) {
+          loginForm.classList.add("hidden");
+          forgotToggleWrap.classList.add("hidden");
+          forgotSection.classList.add("hidden");
+          mfaSection.classList.add("hidden");
+          onboardingSubtitle.textContent = data.email
+            ? "Welcome " + data.email + ". Set a permanent password before configuring 2FA TOTP."
+            : "Choose a permanent password before setting up 2FA TOTP.";
+          onboardingSection.classList.remove("hidden");
+          onboardingNewPwInput.focus();
+          return;
+        }
+
+        if (data.aal === "aal2") {
+          window.GatewayUI.setSession({
+            access_token: data.access_token,
+            refresh_token: data.refresh_token,
+            aal: data.aal,
+          });
+          window.location.replace("/dashboard");
+          return;
+        }
+
+        let factorId = "";
+        if (data.mfa_enrolled && Array.isArray(data.factors) && data.factors.length > 0) {
+          factorId = data.factors[0].id || data.factors[0].factor_id || "";
+          mfaEnrollBox.classList.add("hidden");
+        } else {
+          const enrollData = await window.GatewayUI.apiFetch("/auth/mfa/enroll", {
+            method: "POST",
+            token: pendingAuth.accessToken,
+            refreshToken: pendingAuth.refreshToken,
+            redirectOnAuthError: false,
+            body: { friendly_name: "Gateway TOTP" },
+          });
+          factorId = enrollData.factor_id;
+          window.GatewayUI.renderQrCode(mfaQr, enrollData.qr_code);
+          mfaSecret.textContent = enrollData.secret || "";
+          mfaUri.textContent = enrollData.uri || "";
+          mfaEnrollBox.classList.remove("hidden");
+        }
+
+        const challengeData = await window.GatewayUI.apiFetch("/auth/mfa/challenge", {
+          method: "POST",
+          token: pendingAuth.accessToken,
+          refreshToken: pendingAuth.refreshToken,
+          redirectOnAuthError: false,
+          body: { factor_id: factorId },
+        });
+
+        pendingAuth.factorId = factorId;
+        pendingAuth.challengeId = challengeData.challenge_id;
+
+        loginForm.classList.add("hidden");
+        forgotToggleWrap.classList.add("hidden");
+        forgotSection.classList.add("hidden");
+        onboardingSection.classList.add("hidden");
+        mfaSection.classList.remove("hidden");
+        totpInput.focus();
+      }
+
+      async function handleSupabaseInviteRedirect() {
+        const searchParams = new URLSearchParams(window.location.search);
+        const hashRaw = window.location.hash ? window.location.hash.replace(/^#/, "") : "";
+        const hashParams = new URLSearchParams(hashRaw);
+
+        const prefillEmail = searchParams.get("email");
+        if (prefillEmail && !emailInput.value) {
+          emailInput.value = prefillEmail;
+        }
+
+        const errDesc =
+          hashParams.get("error_description") || searchParams.get("error_description");
+        if (errDesc) {
+          window.history.replaceState({}, document.title, window.location.pathname);
+          window.GatewayUI.setStatus(statusEl, errDesc, "error");
+          return;
+        }
+
+        const hashToken = hashParams.get("access_token");
+        const hashRefresh = hashParams.get("refresh_token") || "";
+        const hashType = hashParams.get("type") || "";
+        const tokenHash = searchParams.get("token_hash");
+        const queryType = searchParams.get("type") || "invite";
+
+        if (!hashToken && !tokenHash) {
+          return;
+        }
+
+        window.history.replaceState({}, document.title, window.location.pathname);
+        window.GatewayUI.setStatus(statusEl, "Verifying your invite link…", "info");
+        loginSubmit.disabled = true;
+
+        try {
+          const data = hashToken
+            ? await window.GatewayUI.apiFetch("/auth/supabase/session", {
+                method: "POST",
+                auth: false,
+                redirectOnAuthError: false,
+                body: {
+                  access_token: hashToken,
+                  refresh_token: hashRefresh,
+                  type: hashType || "invite",
+                },
+              })
+            : await window.GatewayUI.apiFetch("/auth/supabase/callback", {
+                method: "POST",
+                auth: false,
+                redirectOnAuthError: false,
+                body: {
+                  token_hash: tokenHash,
+                  type: queryType,
+                },
+              });
+          window.GatewayUI.setStatus(statusEl, "", "info");
+          await handleAuthStage(data);
+        } catch (err) {
+          window.GatewayUI.setStatus(
+            statusEl,
+            err.message || "Unable to verify Supabase invite link",
+            "error"
+          );
+        } finally {
+          loginSubmit.disabled = false;
+        }
+      }
+
       loginForm.addEventListener("submit", async function (event) {
         event.preventDefault();
         window.GatewayUI.setStatus(statusEl, "", "info");
@@ -169,60 +333,48 @@
               password: passwordInput.value,
             },
           });
-
-          pendingAuth.accessToken = data.access_token || "";
-          pendingAuth.refreshToken = data.refresh_token || "";
-
-          if (data.aal === "aal2") {
-            window.GatewayUI.setSession({
-              access_token: data.access_token,
-              refresh_token: data.refresh_token,
-              aal: data.aal,
-            });
-            window.location.replace("/dashboard");
-            return;
-          }
-
-          let factorId = "";
-          if (data.mfa_enrolled && Array.isArray(data.factors) && data.factors.length > 0) {
-            factorId = data.factors[0].id || data.factors[0].factor_id || "";
-            mfaEnrollBox.classList.add("hidden");
-          } else {
-            const enrollData = await window.GatewayUI.apiFetch("/auth/mfa/enroll", {
-              method: "POST",
-              token: pendingAuth.accessToken,
-              refreshToken: pendingAuth.refreshToken,
-              redirectOnAuthError: false,
-              body: { friendly_name: "Gateway TOTP" },
-            });
-            factorId = enrollData.factor_id;
-            window.GatewayUI.renderQrCode(mfaQr, enrollData.qr_code);
-            mfaSecret.textContent = enrollData.secret || "";
-            mfaUri.textContent = enrollData.uri || "";
-            mfaEnrollBox.classList.remove("hidden");
-          }
-
-          const challengeData = await window.GatewayUI.apiFetch("/auth/mfa/challenge", {
-            method: "POST",
-            token: pendingAuth.accessToken,
-            refreshToken: pendingAuth.refreshToken,
-            redirectOnAuthError: false,
-            body: { factor_id: factorId },
-          });
-
-          pendingAuth.factorId = factorId;
-          pendingAuth.challengeId = challengeData.challenge_id;
-
-          loginForm.classList.add("hidden");
-          forgotToggleWrap.classList.add("hidden");
-          mfaSection.classList.remove("hidden");
-          totpInput.focus();
+          await handleAuthStage(data);
         } catch (err) {
           window.GatewayUI.setStatus(statusEl, err.message || "Sign in failed", "error");
         } finally {
           loginSubmit.disabled = false;
         }
       });
+
+      onboardingForm.addEventListener("submit", async function (event) {
+        event.preventDefault();
+        window.GatewayUI.setStatus(statusEl, "", "info");
+
+        if (onboardingNewPwInput.value !== onboardingConfirmPwInput.value) {
+          window.GatewayUI.setStatus(statusEl, "Passwords do not match.", "error");
+          return;
+        }
+
+        onboardingSubmit.disabled = true;
+        try {
+          const updated = await window.GatewayUI.apiFetch("/auth/onboarding/password", {
+            method: "POST",
+            token: pendingAuth.accessToken,
+            refreshToken: pendingAuth.refreshToken,
+            redirectOnAuthError: false,
+            body: {
+              new_password: onboardingNewPwInput.value,
+            },
+          });
+          onboardingForm.reset();
+          await handleAuthStage(updated);
+        } catch (err) {
+          window.GatewayUI.setStatus(
+            statusEl,
+            err.message || "Unable to update password",
+            "error"
+          );
+        } finally {
+          onboardingSubmit.disabled = false;
+        }
+      });
+
+      handleSupabaseInviteRedirect();
 
       mfaForm.addEventListener("submit", async function (event) {
         event.preventDefault();
