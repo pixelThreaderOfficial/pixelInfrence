@@ -2,7 +2,7 @@
 
 ## Project
 
-**LLM Inference Gateway**
+**pixelInfrence**
 
 A self-hosted, single-container FastAPI LLM inference gateway built with `uv`, LangChain, and LangGraph for personal projects and a small circle of up to 5 trusted friends. It routes non-streaming completion requests across Groq, Google Gemini, and NVIDIA Nemotron using multiple API keys per provider with round-robin balancing and automatic cooldown/fallback on quota or rate-limit errors.
 

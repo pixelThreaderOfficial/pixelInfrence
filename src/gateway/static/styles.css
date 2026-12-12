@@ -1,5 +1,5 @@
 /* ==========================================================================
-   LLM Inference Gateway — Dual-Theme Design System (.planning/DESIGN-BOOKLET.md)
+   pixelInfrence - Dual-Theme Design System (.planning/DESIGN-BOOKLET.md)
    ========================================================================== */
 
 :root,
@@ -1144,7 +1144,7 @@ input::placeholder { color: var(--text-muted); }
 .tip-g { color: #6ee7b7; background: rgba(52, 211, 153, 0.14); }
 .tip-e { color: #fca5a5; background: rgba(248, 113, 113, 0.16); }
 
-/* Inline Loading Skeletons (Text & Table Cells Only — Never Full Cards) */
+/* Inline Loading Skeletons (Text & Table Cells Only - Never Full Cards) */
 @keyframes gw-shimmer {
   0% { background-position: 200% 0; }
   100% { background-position: -200% 0; }

@@ -116,7 +116,7 @@ class ResendEmailSender:
         safe_url = html_lib.escape(signup_url, quote=True)
         safe_exp = html_lib.escape(expires_at, quote=True)
         html = (
-            "<p>You have been invited to the LLM Inference Gateway.</p>"
+            "<p>You have been invited to pixelInfrence.</p>"
             f'<p><a href="{safe_url}">Click here to create your account</a></p>'
             f"<p>This single-use link expires at {safe_exp}.</p>"
         )
@@ -125,7 +125,7 @@ class ResendEmailSender:
                 {
                     "from": from_email,
                     "to": [to_email],
-                    "subject": "Your LLM Inference Gateway Invite",
+                    "subject": "Your pixelInfrence Invite",
                     "html": html,
                 }
             )
@@ -149,7 +149,7 @@ class ResendEmailSender:
         safe_url = html_lib.escape(reset_url, quote=True)
         safe_exp = html_lib.escape(expires_at, quote=True)
         html = (
-            "<p>A password reset was requested for your LLM Inference Gateway account.</p>"
+            "<p>A password reset was requested for your pixelInfrence account.</p>"
             f'<p><a href="{safe_url}">Click here to reset your password</a></p>'
             f"<p>This single-use link expires at {safe_exp}.</p>"
         )
@@ -158,7 +158,7 @@ class ResendEmailSender:
                 {
                     "from": from_email,
                     "to": [to_email],
-                    "subject": "Reset your LLM Inference Gateway password",
+                    "subject": "Reset your pixelInfrence password",
                     "html": html,
                 }
             )

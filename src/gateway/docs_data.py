@@ -296,8 +296,8 @@ def _examples_deployment(base_url: str) -> dict[str, str]:
     return {
         "curl": (
             "# Build and run the single-container Docker image\n"
-            "docker build -t llm-inference-gateway .\n"
-            "docker run -d --name llm-gateway -p 8000:8000 --env-file .env llm-inference-gateway\n\n"
+            "docker build -t pixelinfrence .\n"
+            "docker run -d --name pixelInfrence -p 8000:8000 --env-file .env pixelinfrence\n\n"
             f"# Verify container health\ncurl \"{base_url}/health\""
         ),
         "python_httpx": (

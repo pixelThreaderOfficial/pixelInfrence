@@ -1,4 +1,4 @@
--- LLM Inference Gateway: Phase 3 Supabase Postgres Schema
+-- pixelInfrence: Phase 3 Supabase Postgres Schema
 -- Tables: public.invites, public.api_keys, public.usage_logs
 -- Run in Supabase SQL Editor.
 

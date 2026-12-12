@@ -1,4 +1,4 @@
-# LLM Inference Gateway
+# pixelInfrence
 
 A self-hosted, single-container FastAPI LLM inference gateway built with `uv`, LangChain, and LangGraph. It routes non-streaming `POST /v1/chat/completions` requests across **Groq**, **Google Gemini**, and **NVIDIA Nemotron** using multiple API keys per provider with round-robin balancing and automatic cooldown/fallback on rate-limit (`429`) or quota errors, behind invite-only Supabase Auth (JWT + 2FA TOTP) and a bundled static Web UI.
 
@@ -151,18 +151,18 @@ Key variables to set in `.env`:
 Build the production image:
 
 ```bash
-docker build -t llm-gateway:latest .
+docker build -t pixelinfrence:latest .
 ```
 
 Run the container bound to localhost (`127.0.0.1:8000`) so only your reverse proxy exposes it publicly:
 
 ```bash
 docker run -d \
-  --name llm-gateway \
+  --name pixelInfrence \
   --restart unless-stopped \
   -p 127.0.0.1:8000:8000 \
   --env-file .env \
-  llm-gateway:latest
+  pixelinfrence:latest
 ```
 
 Verify health:

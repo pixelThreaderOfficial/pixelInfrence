@@ -496,7 +496,7 @@
 
   function formatTime(iso, options) {
     if (!iso) {
-      return "—";
+      return "-";
     }
     const opts = options || {};
     const date = new Date(iso);

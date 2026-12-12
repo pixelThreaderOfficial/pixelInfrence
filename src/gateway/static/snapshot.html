@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Snapshot — pixelInfrence</title>
+  <title>Snapshot · pixelInfrence</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%234f46e5'%3E%3Crect x='3' y='3' width='5' height='5' rx='1.2'/%3E%3Crect x='10' y='3' width='5' height='5' rx='1.2'/%3E%3Crect x='3' y='10' width='5' height='5' rx='1.2'/%3E%3Crect x='10' y='10' width='5' height='5' rx='1.2' opacity='0.45'/%3E%3Crect x='17' y='6.5' width='4.5' height='4.5' rx='1.2'/%3E%3Crect x='3' y='17' width='5' height='5' rx='1.2' opacity='0.7'/%3E%3Cpath d='M13 18.5L16.5 15L20 18.5L16.5 22Z'/%3E%3C/svg%3E">
   <script>(function(){try{document.documentElement.setAttribute("data-theme",localStorage.getItem("gw_theme")==="dark"?"dark":"light");}catch(_e){document.documentElement.setAttribute("data-theme","light");}})();</script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -69,7 +69,7 @@
     <section class="page-section">
       <div class="section-header">
         <h2>Summary</h2>
-        <span id="generated-at-pill" class="badge badge-info">Updated —</span>
+        <span id="generated-at-pill" class="badge badge-info">Updated -</span>
       </div>
       <div id="stats-grid" class="stats-grid">
         <div class="stat-card">
@@ -100,19 +100,19 @@
         <div class="stat-card">
           <div class="stat-label">Global RPM</div>
           <div id="rl-global-stat" class="stat-value"><span class="sk sk-num" aria-hidden="true"></span></div>
-          <div id="rl-global-sub" class="stat-sub">— remaining</div>
+          <div id="rl-global-sub" class="stat-sub">- remaining</div>
           <div class="rl-meter"><div id="rl-global-meter" class="rl-meter-fill"></div></div>
         </div>
         <div class="stat-card">
           <div class="stat-label">Your User RPM</div>
           <div id="rl-user-stat" class="stat-value"><span class="sk sk-num" aria-hidden="true"></span></div>
-          <div id="rl-user-sub" class="stat-sub">— remaining</div>
+          <div id="rl-user-sub" class="stat-sub">- remaining</div>
           <div class="rl-meter"><div id="rl-user-meter" class="rl-meter-fill"></div></div>
         </div>
         <div class="stat-card">
           <div class="stat-label">In-Flight Requests</div>
           <div id="rl-concurrent-stat" class="stat-value"><span class="sk sk-num" aria-hidden="true"></span></div>
-          <div id="rl-concurrent-sub" class="stat-sub">— slots free</div>
+          <div id="rl-concurrent-sub" class="stat-sub">- slots free</div>
           <div class="rl-meter"><div id="rl-concurrent-meter" class="rl-meter-fill"></div></div>
         </div>
       </div>
@@ -167,7 +167,7 @@
     <section class="page-section">
       <div class="section-header">
         <h2>Current Cache &amp; Key Pool</h2>
-        <span id="cache-uptime-pill" class="badge badge-info">Uptime —</span>
+        <span id="cache-uptime-pill" class="badge badge-info">Uptime -</span>
       </div>
       <div id="cache-summary-row" class="stats-grid" style="margin-bottom:16px;"></div>
       <div id="key-pool-grid" class="health-grid" style="margin-bottom:16px;"></div>
@@ -486,7 +486,7 @@
         const trs = rows.map((row) => {
           const tr = document.createElement("tr");
           const provName = GatewayUI.formatProviderName(row.provider);
-          const modelName = row.model || "—";
+          const modelName = row.model || "-";
           const reqN = formatNumber(row.requests);
           const promptN = formatNumber(row.prompt_tokens);
           const compN = formatNumber(row.completion_tokens);
@@ -722,7 +722,7 @@
         const trs = rows.map((row) => {
           const tr = document.createElement("tr");
           const provName = GatewayUI.formatProviderName(row.provider);
-          const modelName = row.model || "—";
+          const modelName = row.model || "-";
           const promptN = formatNumber(row.prompt_tokens);
           const compN = formatNumber(row.completion_tokens);
           const totalN = formatNumber(row.total_tokens);
@@ -765,7 +765,7 @@
           const badge = document.createElement("span");
           const code = Number(row.status_code || 0);
           badge.className = code >= 400 ? "badge badge-error" : "badge badge-ok";
-          badge.textContent = String(code || "—");
+          badge.textContent = String(code || "-");
           tdStatus.appendChild(badge);
           tr.appendChild(tdStatus);
 
@@ -790,7 +790,7 @@
             generatedAtPill.textContent = "Updated " + GatewayUI.formatTime(data.generated_at, { timeOnly: true });
             generatedAtPill.title = new Date(data.generated_at).toLocaleString();
           } else {
-            generatedAtPill.textContent = "Updated —";
+            generatedAtPill.textContent = "Updated -";
           }
 
           const usage = data.usage || {};

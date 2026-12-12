@@ -1,5 +1,5 @@
 [project]
-name = "llm-inference-gateway"
+name = "pixelInfrence"
 version = "0.1.0"
 description = "Self-hosted FastAPI LLM inference gateway with multi-key rotation and cooldown fallback across Groq, Gemini, and NVIDIA Nemotron."
 requires-python = ">=3.12,<3.14"

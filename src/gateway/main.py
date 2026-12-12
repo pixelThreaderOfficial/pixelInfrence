@@ -476,7 +476,7 @@ def create_app(
         yield
 
     application = FastAPI(
-        title="LLM Inference Gateway",
+        title="pixelInfrence",
         version="0.1.0",
         lifespan=lifespan,
         docs_url=None,
@@ -860,7 +860,7 @@ def create_app(
         attachment_names = [str(item["filename"]) for item in attachments]
         html_body = render_snapshot_email_html(snapshot, attachment_names)
         subject = (
-            f"pixelInfrence Snapshot Report — {now_utc.strftime('%Y-%m-%d %H:%M UTC')}"
+            f"pixelInfrence Snapshot Report · {now_utc.strftime('%Y-%m-%d %H:%M UTC')}"
         )
         try:
             resolved_email.send_snapshot_report(

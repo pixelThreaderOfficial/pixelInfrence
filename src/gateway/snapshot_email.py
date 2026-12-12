@@ -23,7 +23,7 @@ def _provider_label(name: str) -> str:
 
 def _format_utc(iso_str: str) -> str:
     if not iso_str:
-        return "—"
+        return "-"
     try:
         dt = datetime.fromisoformat(iso_str.replace("Z", "+00:00"))
         return dt.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
@@ -101,15 +101,15 @@ def build_snapshot_csv_attachments(
                     _provider_label(str(provider)),
                     slot.get("index", slot.get("slot_index", "")),
                     status,
-                    ", ".join(active_models) if active_models else "—",
-                    ", ".join(cd_models) if cd_models else "—",
+                    ", ".join(active_models) if active_models else "-",
+                    ", ".join(cd_models) if cd_models else "-",
                     slot.get("cooldown_remaining_seconds", 0),
                 ]
             )
 
     summary_rows: list[list[Any]] = [
         ["Generated At (UTC)", _format_utc(str(snapshot.get("generated_at") or ""))],
-        ["Recipient Email", user.get("email") or "—"],
+        ["Recipient Email", user.get("email") or "-"],
         ["Total Requests", int(totals.get("requests") or 0)],
         ["Prompt Tokens", int(totals.get("prompt_tokens") or 0)],
         ["Completion Tokens", int(totals.get("completion_tokens") or 0)],
